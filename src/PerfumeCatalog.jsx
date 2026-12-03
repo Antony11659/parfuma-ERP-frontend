@@ -446,9 +446,6 @@ function SkuMappings({ items, perfume, onSaved }) {
       {filtered.some(item => item.ambiguous) && (
         <p className="mapping-warning">Mapping ambiguity. Multiple active, non-archived SKUs share a shop and volume for this perfume.</p>
       )}
-      {items.some(item => item.shop.code.toLowerCase() === 'raspiv') && (
-        <p className="catalog-note">Existing Raspiv mappings are locked for website fulfillment.</p>
-      )}
       {filtered.length ? (
         <Table label="Marketplace SKU mappings" headings={['Marketplace', 'Shop', 'SKU', 'Volume', 'Active', 'Archived', 'Mapping', 'Actions']}>
           {filtered.map(item => (
@@ -457,7 +454,7 @@ function SkuMappings({ items, perfume, onSaved }) {
               <td>{item.volume_ml} ml</td><td>{item.is_active ? 'Yes' : 'No'}</td><td>{item.is_archived ? 'Yes' : 'No'}</td>
               <td>{item.ambiguous ? <span className="mapping-warning">Ambiguous</span> : '—'}</td>
               <td><div className="catalog-actions">
-                <button type="button" aria-label={`Edit SKU ${item.sku}`} title={item.shop.code.toLowerCase() === 'raspiv' ? 'View Ozon evidence and fulfillment restrictions' : 'Correct or reassign this mapping'}
+                <button type="button" aria-label={`Edit SKU ${item.sku}`} title="Correct or reassign this mapping"
                   disabled={item.shop.marketplace.toLowerCase() !== 'ozon'}
                   onClick={() => setEditor({ mapping: item })}><Pencil size={18} aria-hidden="true" /></button>
               </div></td>

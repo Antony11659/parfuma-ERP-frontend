@@ -95,7 +95,7 @@ export function createErpApi({ baseUrl, getSession, allowLocalHttp = false, fetc
         case 'ERP_SKU_DEPENDENCY':
           throw new ErpApiError('dependency', 'Existing fulfillment or historical use prevents this change.')
         case 'ERP_SKU_FULFILLMENT':
-          throw new ErpApiError('dependency', 'This Raspiv volume already has an eligible mapping.')
+          throw new ErpApiError('dependency', 'This volume already has an eligible mapping for this shop.')
         case 'ERP_SKU_INVALID_VARIANT':
           throw new ErpApiError('validation', 'Select a registered perfume and volume.')
         case 'ERP_SYNC_REQUIRED':

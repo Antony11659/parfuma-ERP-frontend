@@ -112,13 +112,9 @@ export function SkuDialog({ perfume, mapping, defaultShopId, onClose, onSaved })
     return () => { if (element.open) element.close() }
   }, [])
 
-  const selectedShop = shops.data?.find(item => item.id === shop) ?? mapping?.shop
-  const raspiv = selectedShop?.code.toLowerCase() === 'raspiv'
-  const mappingLocked = mapping?.shop.code.toLowerCase() === 'raspiv'
-
   async function save(event) {
     event.preventDefault()
-    if (pending.current || mappingLocked) return
+    if (pending.current) return
     if (!target || !sku.trim() || !shop || !volume) {
       setError('Select a perfume, shop and registered volume, then enter the SKU.')
       return
@@ -151,7 +147,7 @@ export function SkuDialog({ perfume, mapping, defaultShopId, onClose, onSaved })
   }
 
   async function unmatch() {
-    if (pending.current || mappingLocked) return
+    if (pending.current) return
     pending.current = true
     setBusy(true)
     setError('')
@@ -171,7 +167,6 @@ export function SkuDialog({ perfume, mapping, defaultShopId, onClose, onSaved })
       onCancel={event => { event.preventDefault(); if (!pending.current) onClose() }}>
       <h2 id="sku-dialog-title">{mapping ? 'Edit SKU mapping' : 'Add SKU'}</h2>
       {mapping && <SkuMarketplaceEvidence mapping={mapping} />}
-      {mappingLocked && <p className="mapping-warning">Website fulfillment uses this Raspiv mapping. Reassignment, status changes, and unlinking are locked here. You can refresh or copy its Ozon evidence.</p>}
       {unmatching ? (
         <>
           <p>Unlink SKU {mapping.sku} from {perfume.name} · {mapping.volume_ml} ml · {mapping.shop.name}?</p>
@@ -184,7 +179,7 @@ export function SkuDialog({ perfume, mapping, defaultShopId, onClose, onSaved })
         </>
       ) : <form onSubmit={save}>
         <p>{mapping ? `Current mapping: ${perfume.name} · ${mapping.volume_ml} ml` : `Register a SKU for ${perfume.name}.`}</p>
-        <fieldset disabled={busy || mappingLocked}>
+        <fieldset disabled={busy}>
           {mapping && <PerfumePicker value={target} onChange={next => { setTarget(next); setVolume('') }} />}
           <div className="editor-grid">
             <label>Shop<select required value={shop} disabled={Boolean(mapping)} onChange={event => {
@@ -200,15 +195,15 @@ export function SkuDialog({ perfume, mapping, defaultShopId, onClose, onSaved })
           <ReadState read={shops} loading="Loading shops…" />
           <MappingVolume perfumeId={target?.id} value={volume} onChange={setVolume} />
           <div className="sku-flags">
-            <label><input type="checkbox" checked={active} disabled={raspiv} onChange={event => setActive(event.target.checked)} /> Active</label>
-            <label><input type="checkbox" checked={archived} disabled={raspiv} onChange={event => setArchived(event.target.checked)} /> Archived</label>
+            <label><input type="checkbox" checked={active} onChange={event => setActive(event.target.checked)} /> Active</label>
+            <label><input type="checkbox" checked={archived} onChange={event => setArchived(event.target.checked)} /> Archived</label>
           </div>
         </fieldset>
         {error && <p role="alert">{error}</p>}
         <div className="editor-actions">
           <button type="button" disabled={busy} onClick={onClose}>Cancel</button>
-          {mapping && <button type="button" disabled={busy || mappingLocked} onClick={() => setUnmatching(true)}>Unlink SKU</button>}
-          <button className="primary" disabled={busy || mappingLocked || !target || !shop || !volume || !sku.trim()}>{busy ? 'Saving…' : 'Save SKU'}</button>
+          {mapping && <button type="button" disabled={busy} onClick={() => setUnmatching(true)}>Unlink SKU</button>}
+          <button className="primary" disabled={busy || !target || !shop || !volume || !sku.trim()}>{busy ? 'Saving…' : 'Save SKU'}</button>
         </div>
       </form>}
     </dialog>
