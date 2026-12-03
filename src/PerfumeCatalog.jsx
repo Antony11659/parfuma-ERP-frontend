@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, Eye, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { erpApi } from './auth'
-import PerfumeEditor from './PerfumeEditor'
+import PerfumeEditor, { BrandEditor, BrandSelector } from './PerfumeEditor'
 import PerfumeDeleteDialog from './PerfumeDeleteDialog'
 import PerfumeArchiveDialog from './PerfumeArchiveDialog'
 import { ReadState, Table, useCatalogRead } from './catalogState'
 import { SkuDialog } from './SkuEditor'
 import './catalog.css'
 
-export const perfumeTabs = { general: 'General', variants: 'Variants', skus: 'SKUs', images: 'Images' }
+export const perfumeTabs = {
+  general: 'General', 'variants-skus': 'Variants & SKUs', gtin: 'GTIN', inventory: 'Inventory (Oil)',
+  pricing: 'Pricing', orders: 'Orders & Sales', images: 'Images', history: 'History',
+}
+const managementTabs = { variants: 'Variants', skus: 'SKUs' }
 const genders = { M: 'Men', W: 'Women', U: 'Unisex' }
 const dateTime = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -17,9 +21,11 @@ function genderLabel(gender) {
 }
 
 function ImagePreview({ url, alt, className }) {
-  return /^https?:\/\//i.test(url)
-    ? <img className={className} src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer" />
-    : <span>Preview unavailable</span>
+  const [failedUrl, setFailedUrl] = useState(null)
+  return url && failedUrl !== url && /^https?:\/\//i.test(url)
+    ? <img className={className} src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer"
+        onError={() => setFailedUrl(url)} />
+    : <span className={`${className} missing-thumb`} role="img" aria-label="Image unavailable">—</span>
 }
 
 function PerfumeStatus({ perfume }) {
@@ -97,7 +103,9 @@ export function Catalog({ query }) {
   }
 
   const change = useCallback((values, targetPage = 1) => {
-    const next = new URLSearchParams(query)
+    const [path, currentQuery] = window.location.hash.split('?')
+    if (path !== '#perfumes') return
+    const next = new URLSearchParams(currentQuery)
     for (const [key, value] of Object.entries(values)) {
       if (value) next.set(key, value)
       else next.delete(key)
@@ -105,7 +113,7 @@ export function Catalog({ query }) {
     if (targetPage > 1) next.set('page', String(targetPage))
     else next.delete('page')
     window.location.hash = next.size ? `perfumes?${next}` : 'perfumes'
-  }, [query])
+  }, [])
 
   const totalPages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.pageSize)) : 1
 
@@ -154,16 +162,23 @@ export function Catalog({ query }) {
         if (lastPage < page) change({}, lastPage)
         else list.retry()
       }} />}
+      {list.data?.counts && <dl className="catalog-summary">
+        {[
+          ['Total perfumes', list.data.counts.active + list.data.counts.archived],
+          ['Active', list.data.counts.active],
+          ['Archived', list.data.counts.archived],
+        ].map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count.toLocaleString('en')}</dd></div>)}
+      </dl>}
       <div className="catalog-controls">
         <div className="catalog-tabs" role="group" aria-label="Perfume status filter">
           {[
-            ['active', 'Active', list.data?.counts?.active],
-            ['archived', 'Archived', list.data?.counts?.archived],
-            ['all', 'All', list.data?.counts && list.data.counts.active + list.data.counts.archived],
-          ].map(([value, label, count]) => (
+            ['active', 'Active'],
+            ['archived', 'Archived'],
+            ['all', 'All'],
+          ].map(([value, label]) => (
             <button key={value} type="button" aria-pressed={status === value}
               onClick={() => change({ status: value === 'active' ? '' : value })}>
-              {label}{count !== undefined && ` (${count.toLocaleString('en')})`}
+              {label}
             </button>
           ))}
         </div>
@@ -211,51 +226,51 @@ export function Catalog({ query }) {
                   Archive selected{selected.length ? ` (${selected.length})` : ''}
                 </button>
               </div>}
+              <p className="catalog-note">Oil inventory and sales modules are not connected. Unavailable values are shown as —.</p>
               <Table label="Perfume catalog" className={`perfume-catalog ${status === 'archived' ? '' : 'has-selection'}`} headings={[
-                ...(status !== 'archived' ? ['Select'] : []), 'Perfume', 'Gender', 'Status', 'Variants', 'SKUs', 'Actions',
+                ...(status !== 'archived' ? ['Select'] : []), 'Perfume', 'Gender', 'Status', 'Variants', 'SKUs', 'Oil inventory', 'Orders (30 days)', 'Actions',
               ]}>
-                {list.data.items.map(perfume => (
-                  <tr key={perfume.id} role="row">
-                    {status !== 'archived' && <td className="perfume-select" role="cell">{!perfume.is_archived && <input type="checkbox"
-                      aria-label={`Select ${perfume.name}`} checked={selectedIds?.has(perfume.id) ?? false}
-                      onChange={() => toggleSelection(perfume.id)} />}</td>}
-                    <th className="perfume-title" role="rowheader" scope="row">
-                      <span className="catalog-name">
-                        {perfume.primary_master_image
-                          ? <ImagePreview className="catalog-thumb" url={perfume.primary_master_image.image_url} alt="" />
-                          : <span className="catalog-thumb missing-thumb" aria-label="No primary master image">—</span>}
-                        <span className="perfume-identity">
-                          <span>{perfume.name}</span>
-                          <span className="perfume-brand">{perfume.brand.name}</span>
-                        </span>
-                      </span>
-                    </th>
-                    <td className="perfume-gender" role="cell"><span className="perfume-card-label" aria-hidden="true">Gender</span>{genderLabel(perfume.gender)}</td>
-                    <td className="perfume-status-cell" role="cell"><PerfumeStatus perfume={perfume} /></td>
-                    <td className="perfume-variants" role="cell"><span className="perfume-card-label" aria-hidden="true">Variants</span>{perfume.variant_count}</td>
-                    <td className="perfume-skus" role="cell"><span className="perfume-card-label" aria-hidden="true">SKUs</span>{perfume.sku_count}</td>
-                    <td className="perfume-actions-cell" role="cell">
-                      <div className="catalog-actions">
-                        <a href={`#perfumes/${perfume.id}/general${listSuffix}`} aria-label={`View ${perfume.name}`} title="View">
-                          <Eye size={18} aria-hidden="true" />
+                {list.data.items.map(perfume => {
+                  const href = `#perfumes/${perfume.id}/general${listSuffix}`
+                  return (
+                    <tr key={perfume.id} role="row" onClick={event => {
+                      if (!event.target.closest('a, button, input')) window.location.hash = href
+                    }}>
+                      {status !== 'archived' && <td className="perfume-select" role="cell">{!perfume.is_archived && <input type="checkbox"
+                        aria-label={`Select ${perfume.name}`} checked={selectedIds?.has(perfume.id) ?? false}
+                        onChange={() => toggleSelection(perfume.id)} />}</td>}
+                      <th className="perfume-title" role="rowheader" scope="row">
+                        <a className="catalog-name" href={href}>
+                          <ImagePreview className="catalog-thumb" url={perfume.primary_master_image?.image_url} alt="" />
+                          <span className="perfume-identity">
+                            <span>{perfume.name}</span>
+                            <span className="perfume-brand">{perfume.brand.name}</span>
+                          </span>
                         </a>
-                        <a href={`#perfumes/${perfume.id}/general/edit${listSuffix}`} aria-label={`Edit ${perfume.name}`} title="Edit">
-                          <Pencil size={18} aria-hidden="true" />
-                        </a>
-                        <button type="button" aria-label={`${perfume.is_archived ? 'Restore' : 'Archive'} ${perfume.name}`}
-                          title={perfume.is_archived ? 'Restore perfume' : 'Archive perfume'} onClick={() => setArchiving([perfume])}>
-                          {perfume.is_archived ? <ArchiveRestore size={18} aria-hidden="true" /> : <Archive size={18} aria-hidden="true" />}
-                        </button>
-                        <button className="perfume-delete-action" type="button" aria-label={`Delete ${perfume.name}`} title="Check deletion dependencies" onClick={() => {
-                          setNotice('')
-                          setDeleting(perfume)
-                        }}>
-                          <Trash2 size={18} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </th>
+                      <td className="perfume-gender" role="cell"><span className="perfume-card-label" aria-hidden="true">Gender</span>{genderLabel(perfume.gender)}</td>
+                      <td className="perfume-status-cell" role="cell"><PerfumeStatus perfume={perfume} /></td>
+                      <td className="perfume-variants" role="cell"><span className="perfume-card-label" aria-hidden="true">Variants</span>{perfume.variant_count}</td>
+                      <td className="perfume-skus" role="cell"><span className="perfume-card-label" aria-hidden="true">SKUs</span>{perfume.sku_count}</td>
+                      <td className="perfume-oil" role="cell"><span className="perfume-card-label" aria-hidden="true">Oil inventory</span>—</td>
+                      <td className="perfume-orders" role="cell"><span className="perfume-card-label" aria-hidden="true">Orders (30 days)</span>—</td>
+                      <td className="perfume-actions-cell" role="cell">
+                        <div className="catalog-actions">
+                          <button type="button" aria-label={`${perfume.is_archived ? 'Restore' : 'Archive'} ${perfume.name}`}
+                            title={perfume.is_archived ? 'Restore perfume' : 'Archive perfume'} onClick={() => setArchiving([perfume])}>
+                            {perfume.is_archived ? <ArchiveRestore size={18} aria-hidden="true" /> : <Archive size={18} aria-hidden="true" />}
+                          </button>
+                          <button className="perfume-delete-action" type="button" aria-label={`Delete ${perfume.name}`} title="Check deletion dependencies" onClick={() => {
+                            setNotice('')
+                            setDeleting(perfume)
+                          }}>
+                            <Trash2 size={18} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
               </Table>
             </>
           )}
@@ -270,18 +285,6 @@ export function Catalog({ query }) {
       )}
     </>
   )
-}
-
-function General({ perfume }) {
-  const fields = [
-    ['Name', perfume.name], ['Brand', perfume.brand.name], ['Gender', genderLabel(perfume.gender)],
-    ['Fragrance family', perfume.fragrance_family || '—'],
-    ['Status', <PerfumeStatus perfume={perfume} />],
-    ...(perfume.archived_at ? [['Archived at', dateTime.format(new Date(perfume.archived_at))]] : []),
-    ['Created', dateTime.format(new Date(perfume.created_at))],
-    ['Updated', dateTime.format(new Date(perfume.updated_at))],
-  ]
-  return <dl className="catalog-fields">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
 }
 
 function VariantDialog({ path, action, options, onClose, onSaved }) {
@@ -402,7 +405,8 @@ function SkuMappings({ items, perfume, onSaved }) {
   const [status, setStatus] = useState('')
   const [query, setQuery] = useState('')
   const [editor, setEditor] = useState(null)
-  const shops = [...new Map(items.map(item => [item.shop.id, item.shop])).values()]
+  const shops = useCatalogRead('/erp/shops')
+  const shopOptions = shops.data ?? [...new Map(items.map(item => [item.shop.id, item.shop])).values()]
   const volumes = [...new Set(items.map(item => item.volume_ml))].sort((a, b) => a - b)
   const filtered = items.filter(item => (
     (!shopId || item.shop.id === shopId)
@@ -414,7 +418,7 @@ function SkuMappings({ items, perfume, onSaved }) {
   return (
     <>
       <div className="variant-toolbar">
-        <p>Manage internal mappings. Existing SKU identities and permanent deletion are locked for fulfillment safety.</p>
+        <p>Add, correct, reassign or unlink internal SKU mappings.</p>
         <button className="catalog-add primary" type="button" onClick={() => setEditor({})}><Plus size={18} aria-hidden="true" /> Add SKU</button>
       </div>
       <div className="catalog-filters sku-filters">
@@ -422,7 +426,7 @@ function SkuMappings({ items, perfume, onSaved }) {
         <label>Shop
           <select value={shopId} onChange={event => setShop(event.target.value)}>
             <option value="">All shops</option>
-            {shops.map(shop => <option key={shop.id} value={shop.id}>{shop.name}</option>)}
+            {shopOptions.map(shop => <option key={shop.id} value={shop.id}>{shop.name}</option>)}
           </select>
         </label>
         <label>Volume
@@ -438,11 +442,12 @@ function SkuMappings({ items, perfume, onSaved }) {
           </select>
         </label>
       </div>
-      {items.some(item => item.ambiguous) && (
+      {shops.error && <ReadState read={shops} />}
+      {filtered.some(item => item.ambiguous) && (
         <p className="mapping-warning">Mapping ambiguity. Multiple active, non-archived SKUs share a shop and volume for this perfume.</p>
       )}
       {items.some(item => item.shop.code.toLowerCase() === 'raspiv') && (
-        <p className="catalog-note">Raspiv status changes are locked because website fulfillment uses those flags.</p>
+        <p className="catalog-note">Existing Raspiv mappings are locked for website fulfillment.</p>
       )}
       {filtered.length ? (
         <Table label="Marketplace SKU mappings" headings={['Marketplace', 'Shop', 'SKU', 'Volume', 'Active', 'Archived', 'Mapping', 'Actions']}>
@@ -452,18 +457,15 @@ function SkuMappings({ items, perfume, onSaved }) {
               <td>{item.volume_ml} ml</td><td>{item.is_active ? 'Yes' : 'No'}</td><td>{item.is_archived ? 'Yes' : 'No'}</td>
               <td>{item.ambiguous ? <span className="mapping-warning">Ambiguous</span> : '—'}</td>
               <td><div className="catalog-actions">
-                <button type="button" aria-label={`Edit SKU ${item.sku}`} title="Edit internal status"
-                  disabled={item.shop.code.toLowerCase() === 'raspiv' || item.shop.marketplace.toLowerCase() !== 'ozon'}
+                <button type="button" aria-label={`Edit SKU ${item.sku}`} title={item.shop.code.toLowerCase() === 'raspiv' ? 'View Ozon evidence and fulfillment restrictions' : 'Correct or reassign this mapping'}
+                  disabled={item.shop.marketplace.toLowerCase() !== 'ozon'}
                   onClick={() => setEditor({ mapping: item })}><Pencil size={18} aria-hidden="true" /></button>
-                <button type="button" aria-label={`Delete SKU ${item.sku}`} title="Historical usage cannot be verified" disabled>
-                  <Trash2 size={18} aria-hidden="true" />
-                </button>
               </div></td>
             </tr>
           ))}
         </Table>
       ) : <p role="status">{items.length ? 'No SKU mappings match these filters.' : 'No SKU mappings are registered.'}</p>}
-      {editor && <SkuDialog perfume={perfume} mapping={editor.mapping} onClose={() => setEditor(null)}
+      {editor && <SkuDialog perfume={perfume} mapping={editor.mapping} defaultShopId={shopId} onClose={() => setEditor(null)}
         onSaved={message => { setEditor(null); onSaved(message) }} />}
     </>
   )
@@ -493,82 +495,280 @@ function RegisteredImages({ items, perfumeName }) {
   )
 }
 
-export function PerfumeDetails({ id, tab, edit, listQuery }) {
-  const [notice, setNotice] = useState('')
-  const [brandChanged, setBrandChanged] = useState(false)
-  const [archiving, setArchiving] = useState(false)
-  const path = `/erp/perfumes/${id}`
-  const details = useCatalogRead(path)
-  const brands = useCatalogRead(edit ? '/erp/brands' : null)
-  const section = useCatalogRead(details.data && tab !== 'general' ? `${path}/${tab}` : null, tab === 'skus')
-  const suffix = listQuery ? `?${listQuery}` : ''
-  const generalHash = `#perfumes/${id}/general${suffix}`
+function generalFields(perfume) {
+  return {
+    name: perfume.name,
+    brand_id: perfume.brand_id ?? perfume.brand.id,
+    gender: perfume.gender ?? '',
+    fragrance_family: perfume.fragrance_family ?? '',
+  }
+}
 
-  function closeEditor(saved) {
-    window.location.replace(generalHash)
-    if (saved || brandChanged) details.retry()
-    if (saved) setNotice('Perfume updated.')
-    setBrandChanged(false)
+function useWorkspaceExitWarning(id, dirty, pending, exitApproved) {
+  useEffect(() => {
+    const prefix = `#perfumes/${id}`
+    let acceptedHash = window.location.hash
+    const staysInWorkspace = hash => hash.split('?')[0] === prefix || hash.startsWith(`${prefix}/`)
+    const allowExit = () => exitApproved.current || !pending && (!dirty || window.confirm('Discard unsaved perfume changes?'))
+
+    function click(event) {
+      const link = event.target.closest('a[href^="#"]')
+      if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+        || staysInWorkspace(link.hash)) return
+      if (!allowExit()) event.preventDefault()
+      else acceptedHash = link.hash
+    }
+
+    function hashChange() {
+      const hash = window.location.hash
+      if (hash === acceptedHash) return
+      if (staysInWorkspace(hash) || allowExit()) acceptedHash = hash
+      else window.history.replaceState(window.history.state, '', acceptedHash)
+    }
+
+    function beforeUnload(event) {
+      if (!dirty && !pending) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+
+    function signOut(event) {
+      if (!allowExit()) event.preventDefault()
+    }
+
+    document.addEventListener('click', click)
+    window.addEventListener('erp:sign-out', signOut)
+    window.addEventListener('hashchange', hashChange, true)
+    window.addEventListener('beforeunload', beforeUnload)
+    return () => {
+      document.removeEventListener('click', click)
+      window.removeEventListener('erp:sign-out', signOut)
+      window.removeEventListener('hashchange', hashChange, true)
+      window.removeEventListener('beforeunload', beforeUnload)
+    }
+  }, [id, dirty, pending, exitApproved])
+}
+
+function PerfumeWorkspace({ perfume: initial, path, tab, suffix }) {
+  const id = initial.id
+  const [saved, setSaved] = useState(() => generalFields(initial))
+  const [draft, setDraft] = useState(saved)
+  const [savedAt, setSavedAt] = useState(null)
+  const [archived, setArchived] = useState(initial.is_archived)
+  const [localBrands, setLocalBrands] = useState([])
+  const [brandMode, setBrandMode] = useState('')
+  const [busy, setBusy] = useState('')
+  const [feedback, setFeedback] = useState(null)
+  const [action, setAction] = useState('')
+  const exitApproved = useRef(false)
+  const brands = useCatalogRead('/erp/brands', true)
+  const variants = useCatalogRead(`${path}/variants`, true)
+  const skus = useCatalogRead(`${path}/skus`, true)
+  const images = useCatalogRead(`${path}/images`, true)
+  const primaryImage = images.data?.find(image => image.is_primary)
+  const choices = [...new Map([initial.brand, ...(brands.data ?? []), ...localBrands]
+    .map(brand => [brand.id, brand])).values()].sort((a, b) => a.name.localeCompare(b.name))
+  const selectedBrand = choices.find(brand => brand.id === draft.brand_id)
+  const savedBrand = choices.find(brand => brand.id === saved.brand_id)
+  const perfume = { ...initial, name: saved.name, brand: savedBrand, is_archived: archived }
+  const values = { ...draft, name: draft.name.trim(), fragrance_family: draft.fragrance_family.trim() }
+  const changes = Object.fromEntries(Object.entries(values)
+    .filter(([field, value]) => value !== saved[field])
+    .map(([field, value]) => [field, value || null]))
+  const dirty = Object.keys(changes).length > 0
+  useWorkspaceExitWarning(id, dirty || Boolean(brandMode), Boolean(busy), exitApproved)
+  const href = key => `#perfumes/${id}/${key}${suffix}`
+  const inManagement = tab === 'variants-skus' || Object.hasOwn(managementTabs, tab)
+  const catalogHref = `#perfumes${suffix}`
+
+  function change(field, value) {
+    setDraft(current => ({ ...current, [field]: value }))
+    setFeedback(null)
+  }
+
+  async function save(event) {
+    event.preventDefault()
+    if (!dirty || busy || brandMode) return
+    if (!values.name || !values.brand_id) {
+      setFeedback({ error: true, message: 'Enter a perfume name and select a brand.' })
+      return
+    }
+    setBusy('general')
+    setFeedback(null)
+    try {
+      const updated = await erpApi.request(path, { method: 'PATCH', body: changes })
+      const fields = generalFields(updated)
+      setSaved(fields)
+      setDraft(fields)
+      setSavedAt(updated.updated_at)
+      setFeedback({ message: 'Perfume changes saved.' })
+    } catch (error) {
+      setFeedback({ error: true, message: error.message })
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function saveBrand(body) {
+    if (busy) return
+    const editing = brandMode === 'edit'
+    setBusy('brand')
+    setFeedback(null)
+    try {
+      const brand = await erpApi.request(editing ? `/erp/brands/${draft.brand_id}` : '/erp/brands', {
+        method: editing ? 'PATCH' : 'POST', body,
+      })
+      setLocalBrands(current => [...current, brand])
+      change('brand_id', brand.id)
+      setBrandMode('')
+      setFeedback({ message: editing ? 'Shared brand updated.' : 'Brand created. Save changes to assign it to this perfume.' })
+      brands.retry()
+    } catch (error) {
+      setFeedback({ error: true, message: error.message })
+    } finally {
+      setBusy('')
+    }
   }
 
   return (
     <>
-      <a className="catalog-link" href={`#perfumes${suffix}`}>← All perfumes</a>
-      <header className="catalog-heading"><h1>{details.data?.name ?? 'Perfume details'}</h1></header>
-      {notice && <p className="catalog-note" role="status">{notice}</p>}
-      <ReadState read={details} loading="Loading perfume…" />
-      {details.data && (
+      <header className="perfume-workspace-header">
+        <a className="catalog-link" href={catalogHref}>← Back to catalog</a>
+        <div className="perfume-workspace-title">
+          <ImagePreview className="workspace-thumb" url={primaryImage?.image_url} alt={`Primary image for ${saved.name}`} />
+          <div className="workspace-identity">
+            <h1>{saved.name}</h1>
+            <p>{savedBrand?.name} <span>· Internal ID {id}</span></p>
+            <PerfumeStatus perfume={perfume} />
+          </div>
+          <div className="workspace-save">
+            <span className={dirty || brandMode ? 'workspace-dirty' : ''} role="status">
+              {dirty || brandMode ? 'Unsaved changes' : 'No unsaved changes'}
+            </span>
+            <button type="submit" form="perfume-general-form" className="primary" disabled={!dirty || Boolean(busy || brandMode)}>
+              {busy === 'general' ? 'Saving…' : 'Save changes'}
+            </button>
+          </div>
+        </div>
+      </header>
+      {feedback && <p className="workspace-feedback" role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
+      <nav className="catalog-tabs workspace-tabs" aria-label="Perfume workspace">
+        {Object.entries(perfumeTabs).map(([key, label]) => (
+          <a key={key} href={href(key)} aria-current={(key === tab || (key === 'variants-skus' && inManagement)) ? 'page' : undefined}>
+            {label}
+          </a>
+        ))}
+      </nav>
+      <section hidden={tab !== 'general'} className="workspace-general" aria-label="General">
+        <form id="perfume-general-form" onSubmit={save} noValidate>
+          <h2>General</h2>
+          <fieldset className="workspace-fields" disabled={Boolean(busy)}>
+            <label>Perfume name<input required maxLength={200} value={draft.name} onChange={event => change('name', event.target.value)} /></label>
+            <BrandSelector key={localBrands.length} choices={choices} brandId={draft.brand_id}
+              onChange={value => change('brand_id', value)} disabled={Boolean(brandMode)} />
+            <ReadState read={brands} loading="Loading brands…" />
+            <div className="workspace-brand-actions">
+              <button type="button" disabled={Boolean(brandMode)} onClick={() => setBrandMode('add')}>Add brand</button>
+              <button type="button" disabled={!selectedBrand || Boolean(brandMode)} onClick={() => setBrandMode('edit')}>Edit shared brand</button>
+            </div>
+            {brandMode && <BrandEditor brand={brandMode === 'edit' ? selectedBrand : null} busy={busy === 'brand'}
+              onClose={() => { setBrandMode(''); setFeedback(null) }} onSave={saveBrand} />}
+            <div className="editor-grid">
+              <label>Gender<select value={draft.gender} onChange={event => change('gender', event.target.value)}>
+                <option value="">Unspecified</option>
+                {draft.gender && !Object.hasOwn(genders, draft.gender) && <option value={draft.gender}>{draft.gender}</option>}
+                {Object.entries(genders).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select></label>
+              <label>Fragrance family<input maxLength={200} value={draft.fragrance_family} onChange={event => change('fragrance_family', event.target.value)} /></label>
+            </div>
+            <label>Season<input disabled placeholder="Unavailable in the catalog API" /></label>
+            <label>Description<textarea disabled placeholder="Unavailable in the catalog API" rows={3} /></label>
+          </fieldset>
+        </form>
+        <aside className="workspace-record">
+          <h2>Catalog record</h2>
+          <dl className="catalog-fields">
+            {[
+              ['Variants', variants.data?.length ?? '—'],
+              ['SKUs', skus.data?.length ?? '—'],
+              ['Registered images', images.data?.length ?? '—'],
+              ['Updated', dateTime.format(new Date(savedAt ?? perfume.updated_at))],
+            ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+          </dl>
+          <a className="catalog-link" href={href('images')}>View registered images</a>
+          <div className="workspace-record-actions">
+            <button type="button" disabled={Boolean(busy)} onClick={() => setAction('archive')}>
+              {perfume.is_archived ? 'Restore perfume' : 'Archive perfume'}
+            </button>
+            <button type="button" className="variant-delete" disabled={Boolean(busy)} onClick={() => setAction('delete')}>Delete perfume</button>
+          </div>
+        </aside>
+      </section>
+      {action === 'archive' && <PerfumeArchiveDialog perfumes={[perfume]} onClose={() => setAction('')} onSaved={message => {
+        setAction('')
+        setFeedback({ message })
+        setArchived(!archived)
+      }} />}
+      {action === 'delete' && <PerfumeDeleteDialog perfume={perfume} onClose={() => setAction('')}
+        onDeleted={() => {
+          exitApproved.current = true
+          window.location.hash = catalogHref
+        }} />}
+      {inManagement && (
         <>
-          <nav className="catalog-tabs" aria-label="Perfume details">
-            {Object.entries(perfumeTabs).map(([key, label]) => (
-              <a key={key} href={`#perfumes/${id}/${key}${suffix}`} aria-current={tab === key ? 'page' : undefined}>{label}</a>
+          <nav className="workspace-subtabs" aria-label="Variants and SKUs">
+            {Object.entries(managementTabs).map(([key, label]) => (
+              <a className="catalog-link" key={key} href={href(key)}
+                aria-current={(key === tab || (key === 'skus' && tab === 'variants-skus')) ? 'page' : undefined}>{label}</a>
             ))}
           </nav>
-          {tab === 'general' && (
+          {tab !== 'variants' ? (
             <>
-              <div className="catalog-general-actions">
-                <a className="catalog-link" href={`#perfumes/${id}/general/edit${suffix}`} onClick={() => setNotice('')}>Edit perfume</a>
-                <button type="button" disabled={edit} onClick={() => setArchiving(true)}>
-                  {details.data.is_archived ? 'Restore perfume' : 'Archive perfume'}
-                </button>
-              </div>
-              {archiving && <PerfumeArchiveDialog perfumes={[details.data]} onClose={() => setArchiving(false)} onSaved={message => {
-                setArchiving(false)
-                setNotice(message)
-                details.retry()
+              <ReadState read={skus} loading="Loading SKUs…" />
+              {skus.data && <SkuMappings items={skus.data} perfume={perfume} onSaved={message => {
+                setFeedback({ message })
+                skus.retry()
               }} />}
-              <General perfume={details.data} />
-              {edit && !brands.data && (
-                <>
-                  <ReadState read={brands} loading="Loading brands…" />
-                  <a className="catalog-link" href={generalHash}>Cancel</a>
-                </>
-              )}
-              {edit && brands.data && (
-                <PerfumeEditor perfume={details.data} brands={brands.data} onClose={() => closeEditor(false)}
-                  onBrandSaved={() => setBrandChanged(true)} onSaved={() => closeEditor(true)} />
-              )}
             </>
-          )}
-          {tab !== 'general' && <ReadState read={section} loading={`Loading ${perfumeTabs[tab].toLowerCase()}…`} />}
-          {tab === 'variants' && section.data && (
-            <Variants items={section.data} path={`${path}/variants`} onSaved={message => {
-              setNotice(message)
-              section.retry()
-            }} />
-          )}
-          {tab === 'skus' && section.data && <SkuMappings items={section.data} perfume={details.data} onSaved={message => {
-            setNotice(message)
-            section.retry()
-          }} />}
-          {tab === 'images' && (
+          ) : (
             <>
-              <a className="catalog-link" href="#image-library">Open Image library</a>
-              {section.data && <RegisteredImages items={section.data} perfumeName={details.data.name} />}
+              <ReadState read={variants} loading="Loading variants…" />
+              {variants.data && <Variants items={variants.data} path={`${path}/variants`} onSaved={message => {
+                setFeedback({ message })
+                variants.retry()
+                skus.retry()
+              }} />}
             </>
           )}
         </>
       )}
+      {tab === 'images' && (
+        <>
+          <a className="catalog-link" href="#image-library">Open Image library</a>
+          <ReadState read={images} loading="Loading images…" />
+          {images.data && <RegisteredImages items={images.data} perfumeName={saved.name} />}
+        </>
+      )}
+      {!inManagement && tab !== 'general' && tab !== 'images' && (
+        <section className="workspace-placeholder">
+          <h2>{perfumeTabs[tab]}</h2>
+          <p>This section will be available when its module is connected.</p>
+        </section>
+      )}
+    </>
+  )
+}
+
+export function PerfumeDetails({ id, tab, listQuery }) {
+  const path = `/erp/perfumes/${id}`
+  const details = useCatalogRead(path)
+  const suffix = listQuery ? `?${listQuery}` : ''
+  return (
+    <>
+      <ReadState read={details} loading="Loading perfume…" />
+      {details.data
+        ? <PerfumeWorkspace perfume={details.data} path={path} tab={tab} suffix={suffix} />
+        : <a className="catalog-link" href={`#perfumes${suffix}`}>← Back to catalog</a>}
     </>
   )
 }

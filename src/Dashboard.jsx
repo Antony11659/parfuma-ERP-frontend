@@ -90,9 +90,9 @@ function NavigationGroup({ item, activeHref }) {
 export default function Dashboard({ brand, email, action, error, preview }) {
   const hash = useSyncExternalStore(subscribeToHash, getHash)
   const [path, query = ''] = hash.split('?')
-  const detail = /^#perfumes\/([1-9][0-9]{0,18})(?:\/([a-z]+))?(\/edit)?$/.exec(path)
+  const detail = /^#perfumes\/([1-9][0-9]{0,18})(?:\/([a-z-]+))?(\/edit)?$/.exec(path)
   const detailsTab = detail && (detail[2] || 'general')
-  const isCatalog = path === '#perfumes' || (detail && Object.hasOwn(perfumeTabs, detailsTab))
+  const isCatalog = path === '#perfumes' || (detail && (Object.hasOwn(perfumeTabs, detailsTab) || ['variants', 'skus'].includes(detailsTab)))
   const isMatching = path === '#marketplaces/matching'
   const isMarketplace = path === '#marketplaces' || isMatching
   const active = pages.find(item => item.href === (isCatalog ? '#perfumes' : path)) ?? pages[0]
@@ -130,15 +130,15 @@ export default function Dashboard({ brand, email, action, error, preview }) {
             <ImageLibrary preview={preview} studio={new URLSearchParams(query).get('view') === 'studio'} />
           </main>
         ) : isMarketplace && !preview ? (
-          <main className="overview">
+          <main className={isMatching ? 'overview catalog-workspace' : 'overview'}>
             {error && <p role="alert">{error}</p>}
             <MarketplaceMatching matching={isMatching} shopId={new URLSearchParams(query).get('shop')} />
           </main>
         ) : isCatalog && !preview ? (
-          <main className="overview">
+          <main className="overview catalog-workspace">
             {error && <p role="alert">{error}</p>}
             {detail
-              ? <PerfumeDetails key={detail[1]} id={detail[1]} tab={detailsTab} edit={detailsTab === 'general' && Boolean(detail[3])} listQuery={query} />
+              ? <PerfumeDetails key={detail[1]} id={detail[1]} tab={detailsTab} listQuery={query} />
               : <Catalog query={query} />}
           </main>
         ) : (

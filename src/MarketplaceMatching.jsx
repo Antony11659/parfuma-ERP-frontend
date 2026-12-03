@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { erpApi } from './auth'
-import { ReadState, Table, useCatalogRead } from './catalogState'
+import { ReadState, useCatalogRead } from './catalogState'
 import { MappingVolume, PerfumePicker } from './SkuEditor'
 import PerfumeEditor from './PerfumeEditor'
 
@@ -8,7 +8,7 @@ const shopPath = '/erp/marketplaces/shops'
 const labels = {
   matched: 'Matched', unmatched: 'Unmatched', otherShop: 'Registered under another shop',
   inactive: 'Inactive mapping', archived: 'Archived mapping', ambiguous: 'Ambiguous mapping',
-  catalogConflict: 'Duplicate marketplace SKU',
+  catalogConflict: 'Duplicate marketplace SKU', ignored: 'Ignored',
 }
 const states = { notSynced: 'Not synchronized', syncing: 'Synchronizing…', error: 'Sync failed',
   unsupported: 'Unsupported marketplace', ready: 'Synchronized' }
@@ -75,8 +75,8 @@ function ShopMetrics({ shop }) {
     <>
       <p>{states[shop.state]}{shop.message ? ` · ${shop.message}` : ''}</p>
       <dl className="shop-metrics">
-        {[['Total SKUs', metrics?.total], ['Matched', metrics?.matched], ['Unmatched', metrics?.unmatched],
-          ['Mapping conflicts', metrics?.conflicts], ['Completion', metrics ? `${metrics.completion}%` : undefined]]
+        {[['Total eligible SKUs', metrics?.total], ['Matched', metrics?.matched], ['Unmatched', metrics?.unmatched],
+          ['Mapping conflicts', metrics?.conflicts], ['Ignored', metrics?.ignored], ['Completion', metrics ? `${metrics.completion}%` : undefined]]
           .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{typeof value === 'number' ? formatNumber(value) : value ?? '—'}</dd></div>)}
       </dl>
       <p>Last successful sync {shop.lastSync ? new Date(shop.lastSync).toLocaleString() : '—'}</p>
@@ -92,7 +92,7 @@ function MarketplaceOverview({ model }) {
         <button className="primary" disabled={model.busy || model.refreshing || !model.shops?.some(shop => shop.state !== 'unsupported')}
           onClick={() => model.sync()}>Synchronize all shops</button>
       </header>
-      <p className="catalog-note">Counts cover distinct primary SKUs from visible marketplace listings. Conflicts include mappings under another shop and inactive, archived, or ambiguous mappings.</p>
+      <p className="catalog-note">Counts cover primary SKUs from non-archived Ozon products, including products without stock. Conflicts include mappings under another shop and inactive, archived, or ambiguous mappings.</p>
       <div className="shop-overview">
         {model.shops?.map(shop => (
           <section key={shop.id} className="shop-card">
@@ -110,195 +110,254 @@ function MarketplaceOverview({ model }) {
   )
 }
 
-function Correction({ draft, onClose, onApply }) {
-  const [perfume, setPerfume] = useState(draft.perfume)
-  const [volume, setVolume] = useState(String(draft.volume ?? ''))
-  const dialog = useRef(null)
-  useEffect(() => {
-    const element = dialog.current
-    element.showModal()
-    return () => { if (element.open) element.close() }
-  }, [])
+function ProductPhoto({ row }) {
+  const [failed, setFailed] = useState(false)
+  return row.imageUrl && !failed
+    ? <img className="matching-photo" src={row.imageUrl} alt="Ozon primary product photo" loading="lazy"
+        referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+    : <span className="matching-photo missing-thumb">Photo unavailable</span>
+}
+
+function MatchForm({ row, shop, busy, setBusy, onLink }) {
+  const [mode, setMode] = useState('existing')
+  const [perfume, setPerfume] = useState(null)
+  const [volume, setVolume] = useState('')
+  const [created, setCreated] = useState(null)
+  const brands = useCatalogRead(mode === 'create' ? '/erp/brands' : null, true)
+  const volumes = useCatalogRead(mode === 'create' ? '/erp/volumes' : null)
+  const confirmed = (name, ml, create = false) => window.confirm(
+    `${create ? 'Create' : 'Link to'} ${name} · ${ml} ml for ${shop.name} SKU ${row.sku}?`,
+  )
+
   return (
-    <dialog className="perfume-editor" ref={dialog} aria-labelledby="sku-correction-title" onCancel={event => { event.preventDefault(); onClose() }}>
-      <h2 id="sku-correction-title">Correct match</h2>
-      <form onSubmit={event => {
-        event.preventDefault()
-        if (perfume && volume) onApply({ perfume, volume: Number(volume) })
-      }}>
-        <p>{draft.row.name} · SKU {draft.row.sku}</p>
-        <PerfumePicker value={perfume} onChange={next => { setPerfume(next); setVolume('') }} />
-        <MappingVolume perfumeId={perfume?.id} value={volume} onChange={setVolume} />
-        <div className="editor-actions">
-          <button type="button" onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={!perfume || !volume}>Use match</button>
+    <div className="match-form workspace-fields">
+      {created ? (
+        <div>
+          <p>{created.name} · {created.volume} ml was created. Retry linking this SKU to the same perfume.</p>
+          <button type="button" className="primary" disabled={busy} onClick={() => {
+            if (confirmed(created.name, created.volume)) onLink(created.id, created.volume)
+          }}>{busy ? 'Linking…' : 'Retry link'}</button>
         </div>
-      </form>
-    </dialog>
+      ) : (
+        <>
+          <div className="match-actions" role="group" aria-label="Matching method">
+            <button type="button" aria-pressed={mode === 'existing'} disabled={busy} onClick={() => setMode('existing')}>Existing perfume</button>
+            <button type="button" aria-pressed={mode === 'create'} disabled={busy} onClick={() => setMode('create')}>Create perfume</button>
+          </div>
+          {mode === 'existing' ? (
+            <form onSubmit={event => {
+              event.preventDefault()
+              if (!busy && perfume && volume && confirmed(perfume.name, volume)) onLink(perfume.id, Number(volume))
+            }}>
+              <fieldset disabled={busy} className="workspace-fields">
+                <PerfumePicker value={perfume} onChange={next => { setPerfume(next); setVolume('') }} />
+                <MappingVolume perfumeId={perfume?.id} value={volume} onChange={setVolume} />
+                <div className="match-actions">
+                  <button className="primary" disabled={!perfume || !volume}>{busy ? 'Linking…' : 'Link SKU'}</button>
+                </div>
+              </fieldset>
+            </form>
+          ) : (
+            <>
+              <ReadState read={brands} loading="Loading brands…" />
+              <ReadState read={volumes} loading="Loading volumes…" />
+              {brands.data && volumes.data && (
+                <PerfumeEditor inline brands={brands.data} volumes={volumes.data} onBrandSaved={brands.retry}
+                  onSavingChange={setBusy} onBeforeSave={fields => confirmed(fields.name, fields.volumes[0], true)}
+                  onSaved={(value, selectedVolumes) => {
+                    const target = { id: value.id, name: value.name, volume: selectedVolumes[0] }
+                    setCreated(target)
+                    onLink(target.id, target.volume)
+                  }} />
+              )}
+            </>
+          )}
+        </>
+      )}
+    </div>
   )
 }
 
-function fromSuggestion(row) {
-  const value = row.suggestion
-  return {
-    perfume: value?.perfumeId
-      ? { id: value.perfumeId, name: value.perfumeName, brand: value.brandName ? { name: value.brandName } : null }
-      : undefined,
-    volume: value?.volumeMl ?? null,
-  }
-}
-
-function MatchingWorkspace({ shop, refreshShops }) {
+function MatchingWorkspace({ shop, refresh, refreshing }) {
   const [status, setStatus] = useState('unmatched')
+  const [sale, setSale] = useState('eligible')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
-  const [corrections, setCorrections] = useState({})
-  const [approved, setApproved] = useState({})
-  const [editing, setEditing] = useState(null)
-  const [creating, setCreating] = useState(null)
-  const [saving, setSaving] = useState(false)
-  const [outcome, setOutcome] = useState(null)
-  const [error, setError] = useState('')
-  const pending = useRef(false)
+  const [selected, setSelected] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [feedback, setFeedback] = useState(null)
   const path = `${shopPath}/${shop.id}`
-  const params = new URLSearchParams({ page: String(page), q: query })
-  if (status) params.set('status', status)
-  const results = useCatalogRead(`${path}/matching?${params}`)
-  const brands = useCatalogRead(creating ? '/erp/brands' : null, true)
-  const volumes = useCatalogRead(creating ? '/erp/volumes' : null)
-  const selected = Object.values(approved)
+  const params = new URLSearchParams({ page: String(page), q: query, status, sale, includeAttributes: 'true' })
+  const results = useCatalogRead(shop.state === 'ready' ? `${path}/matching?${params}` : null)
+  const rows = results.data?.items ?? []
+  const expandedSku = typeof selected === 'number' ? rows[Math.min(selected, rows.length - 1)]?.sku : selected
 
-  function toggle(sku, choice, checked) {
-    setApproved(current => {
-      const next = { ...current }
-      if (checked && Object.keys(current).length < 50) {
-        next[sku] = { sku, perfume_id: choice.perfume.id, volume_ml: choice.volume }
-      } else if (!checked) delete next[sku]
-      return next
-    })
+  function resetQueue() {
+    setSelected(null)
+    setPage(1)
+    setFeedback(null)
   }
 
-  async function register() {
-    if (!selected.length || pending.current) return
-    if (!window.confirm(`Register ${selected.length} approved internal mappings?`)) return
-    pending.current = true
-    setSaving(true)
-    setOutcome(null)
-    setError('')
+  function advance(row, removed) {
+    const index = rows.findIndex(item => item.sku === row.sku)
+    if (removed) {
+      const remainingPages = Math.max(1, Math.ceil((results.data.total - 1) / results.data.pageSize))
+      if (page > remainingPages) setPage(remainingPages)
+      setSelected(status === 'unmatched' ? index : null)
+      results.retry()
+    } else if (rows[index + 1]) {
+      setSelected(rows[index + 1].sku)
+      setFeedback(null)
+    } else if (page * results.data.pageSize < results.data.total) {
+      setPage(page + 1)
+      setSelected(0)
+      setFeedback(null)
+    } else {
+      setSelected(null)
+      setFeedback(null)
+    }
+  }
+
+  async function copySku(sku) {
+    try {
+      await window.navigator.clipboard.writeText(sku)
+      setFeedback({ message: `SKU ${sku} copied.` })
+    } catch {
+      setFeedback({ message: `Clipboard unavailable. Select SKU ${sku} to copy it manually.` })
+    }
+  }
+
+  async function link(row, perfumeId, volumeMl) {
+    setBusy(true)
+    setFeedback(null)
     try {
       const response = await erpApi.request(`${path}/mappings/batch`, {
-        method: 'POST', body: { records: selected }, timeoutMs: 60000,
+        method: 'POST', body: { records: [{ sku: row.sku, perfume_id: perfumeId, volume_ml: volumeMl }] },
       })
-      setOutcome(response)
-      setApproved(previous => {
-        const next = { ...previous }
-        for (const result of response.results) if (['registered', 'alreadyRegistered'].includes(result.status)) delete next[result.sku]
-        return next
-      })
-      if (response.comparisonRefreshed) {
-        setPage(1)
-        results.retry()
-        refreshShops()
+      const result = response.results[0]
+      if (!['registered', 'alreadyRegistered'].includes(result?.status)) {
+        throw new Error(result?.message || 'Could not link this SKU.')
       }
-    } catch (failure) {
-      setError(failure.message)
+      setFeedback({ message: `SKU ${row.sku} linked.` })
+      advance(row, true)
+    } catch (error) {
+      setFeedback({ error: true, sku: row.sku, message: error.message })
     } finally {
-      pending.current = false
-      setSaving(false)
+      setBusy(false)
+    }
+  }
+
+  async function setIgnored(row) {
+    const ignored = !row.ignored
+    setBusy(true)
+    setFeedback(null)
+    try {
+      await erpApi.request(`${path}/ignored/${encodeURIComponent(row.sku)}`, { method: 'PUT', body: { ignored } })
+      setFeedback({ message: ignored ? `SKU ${row.sku} ignored.` : `SKU ${row.sku} restored to the queue.` })
+      advance(row, true)
+    } catch (error) {
+      setFeedback({ error: true, sku: row.sku, message: error.message })
+    } finally {
+      setBusy(false)
     }
   }
 
   return (
-    <>
-      {shop.state !== 'ready' && <p>Refresh the shop to include visible marketplace products. Detached SKUs are available here.</p>}
-      <div className="catalog-filters sku-filters">
-        <label>Search marketplace products<input type="search" value={query} maxLength={100}
-          onChange={event => { setQuery(event.target.value); setPage(1) }} /></label>
-        <label>Matching status<select value={status} onChange={event => { setStatus(event.target.value); setPage(1) }}>
-          <option value="">All statuses</option>
-          {Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select></label>
+    <div className="matching-workspace">
+      <section className="shop-card" aria-label="Shop statistics">
+        <div className="variant-toolbar">
+          <h2>{shop.name}</h2>
+          <button disabled={busy || refreshing || ['syncing', 'unsupported'].includes(shop.state)} onClick={refresh}>Refresh shop</button>
+        </div>
+        <ShopMetrics shop={{ ...shop, stats: results.data?.stats ?? shop.stats }} />
+      </section>
+      <div className="catalog-controls">
+        <div className="catalog-filters">
+          <label>Search products<input type="search" value={query} maxLength={100} placeholder="Name, offer ID or SKU"
+            disabled={busy} onChange={event => { setQuery(event.target.value); resetQueue() }} /></label>
+          <label>Matching status<select value={status} disabled={busy} onChange={event => {
+            setStatus(event.target.value)
+            resetQueue()
+          }}>
+            <option value="unmatched">Unmatched</option><option value="matched">Matched</option>
+            <option value="conflicts">Conflicts</option><option value="ignored">Ignored</option>
+          </select></label>
+          <label>Marketplace availability<select value={sale} disabled={busy || status === 'ignored'} onChange={event => {
+            setSale(event.target.value)
+            resetQueue()
+          }}>
+            <option value="eligible">Eligible products</option><option value="removed">Removed from sale</option>
+          </select></label>
+        </div>
       </div>
-      <div className="variant-toolbar">
-        <p>{selected.length} approved · maximum 50 per batch</p>
-        <button className="primary" disabled={!selected.length || saving} onClick={register}>{saving ? 'Registering…' : 'Register approved mappings'}</button>
-        {selected.length > 0 && <button disabled={saving} onClick={() => setApproved({})}>Clear approvals</button>}
-      </div>
-      {error && <p role="alert">{error}</p>}
-      {outcome && (
-        <section className="shop-card" aria-label="Batch registration results">
-          <h2>Registration results</h2>
-          {!outcome.comparisonRefreshed && <p role="alert">Results are saved below. Refresh the shop to update the comparison.</p>}
-          <ul className="batch-results">{outcome.results.map(result => <li key={result.sku}>
-            <strong>{result.sku}</strong> · {result.status === 'alreadyRegistered' ? 'Already registered' :
-              result.status === 'registered' ? 'Registered' : result.message}
-          </li>)}</ul>
-        </section>
-      )}
-      <ReadState read={results} loading="Loading marketplace results…" />
-      {results.data?.items.length === 0 && <p>No products match these filters.</p>}
-      {results.data?.items.length > 0 && (
-        <Table label="Marketplace product matching" headings={['Marketplace product', 'SKU', 'Offer ID', 'Suggested or selected match', 'Status', 'Approval']}>
-          {results.data.items.map(row => {
-            const choice = corrections[row.sku] ?? fromSuggestion(row)
-            const available = row.status === 'unmatched'
+      {feedback && !feedback.sku && <p role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
+      {shop.state !== 'ready' ? <p>Refresh the shop to load its matching queue.</p> : (
+        <>
+          <ReadState read={results} loading="Loading marketplace products…" />
+          {results.data?.ignoreAvailable === false && <p>Ignore and restore require the queue preference migration.</p>}
+          {results.data && !rows.length && <p>No products match these filters.</p>}
+          {rows.map(row => {
+            const expanded = expandedSku === row.sku
             return (
-              <tr key={row.sku}>
-                <th scope="row"><span className="catalog-name">
-                  {row.imageUrl && <img className="catalog-thumb" src={row.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />}
-                  {row.name}
-                </span></th>
-                <td>{row.sku}</td><td>{row.offerId || '—'}</td>
-                <td>{choice.perfume ? <>{choice.perfume.name}{choice.perfume.brand?.name ? ` · ${choice.perfume.brand.name}` : ''}
-                  <br />{choice.volume ? `${choice.volume} ml` : 'Choose registered volume'}</>
-                  : row.suggestion?.extractedVolume ? `${row.suggestion.extractedVolume} ml detected · choose perfume` : '—'}</td>
-                <td>{labels[row.status]}</td>
-                <td>{available && (
-                  <div className="matching-row-actions">
-                    <label><input type="checkbox" checked={Boolean(approved[row.sku])} disabled={saving || !choice.perfume || !choice.volume
-                      || (!approved[row.sku] && selected.length >= 50)}
-                    onChange={event => toggle(row.sku, choice, event.target.checked)} /> Approve</label>
-                    <button disabled={saving} onClick={() => setEditing({ row, ...choice })}>Correct</button>
-                    <button disabled={saving} onClick={() => setCreating(row)}>Add perfume</button>
+              <article key={row.sku} className="match-row">
+                <div className="match-summary">
+                  <ProductPhoto row={row} />
+                  <div className="match-product-details">
+                    <button className="match-title" type="button" disabled={busy} aria-expanded={expanded} onClick={() => {
+                      setSelected(expanded ? null : row.sku)
+                      setFeedback(null)
+                    }}>{row.name}</button>
+                    <p>Offer ID {row.offerId || 'unavailable'} · SKU {row.sku}</p>
+                    <p>Ozon status: {[row.productStatus, row.statusDescription].filter(Boolean).join(' · ') || 'Unavailable'}</p>
+                    <p>Brand: {row.attributes?.brands.join(', ') || 'Unavailable'} · Volume: {row.attributes?.volumesMl.map(value => `${value} ml`).join(', ') || 'Unavailable'}</p>
+                    <p>Current mapping: {row.mapping
+                      ? `${row.mapping.perfumeName || `Perfume ${row.mapping.perfumeId}`} · ${row.mapping.volumeMl} ml${row.mapping.shopName ? ` · ${row.mapping.shopName}` : ''}`
+                      : 'Unassigned'}</p>
                   </div>
-                )}</td>
-              </tr>
+                  <div className="match-actions">
+                    <span className="perfume-status">{labels[row.ignored ? 'ignored' : row.status]}</span>
+                    {row.removedFromSale && <span className="mapping-warning">Removed from sale</span>}
+                    <button type="button" onClick={() => copySku(row.sku)}>Copy SKU</button>
+                    <button type="button" disabled={busy} onClick={() => {
+                      setSelected(expanded ? null : row.sku)
+                      setFeedback(null)
+                    }}>{expanded ? 'Collapse' : 'Expand'}</button>
+                  </div>
+                </div>
+                {expanded && (
+                  <div className="match-expanded">
+                    {row.status === 'unmatched' && !row.ignored && <MatchForm row={row} shop={shop} busy={busy} setBusy={setBusy}
+                      onLink={(perfume, volume) => link(row, perfume, volume)} />}
+                    {feedback?.sku === row.sku && <p role="alert">{feedback.message}</p>}
+                    <div className="match-actions">
+                      <button type="button" disabled={busy} onClick={() => advance(row, false)}>Skip</button>
+                      <button type="button" disabled={busy || results.data?.ignoreAvailable !== true} onClick={() => setIgnored(row)}>
+                        {row.ignored ? 'Restore to queue' : 'Ignore product'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </article>
             )
           })}
-        </Table>
+        </>
       )}
       {results.data && results.data.total > results.data.pageSize && (
         <nav className="catalog-pagination" aria-label="Marketplace result pages">
-          <button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+          <button disabled={busy || page <= 1} onClick={() => { setPage(page - 1); setSelected(null) }}>Previous</button>
           <span>Page {page} of {Math.ceil(results.data.total / results.data.pageSize)}</span>
-          <button disabled={page * results.data.pageSize >= results.data.total} onClick={() => setPage(page + 1)}>Next</button>
+          <button disabled={busy || page * results.data.pageSize >= results.data.total}
+            onClick={() => { setPage(page + 1); setSelected(null) }}>Next</button>
         </nav>
       )}
-      {editing && <Correction draft={editing} onClose={() => setEditing(null)} onApply={choice => {
-        setCorrections(previous => ({ ...previous, [editing.row.sku]: choice }))
-        toggle(editing.row.sku, choice, false)
-        setEditing(null)
-      }} />}
-      {creating && (
-        <>
-          <ReadState read={brands} loading="Loading brands…" /><ReadState read={volumes} loading="Loading volumes…" />
-          {brands.data && volumes.data ? (
-            <PerfumeEditor brands={brands.data} volumes={volumes.data} onBrandSaved={brands.retry} onClose={() => setCreating(null)}
-              onSaved={value => {
-                const brand = brands.data.find(item => item.id === value.brand_id)
-                setEditing({ row: creating, perfume: { id: value.id, name: value.name, brand }, volume: null })
-                setCreating(null)
-              }} />
-          ) : <button onClick={() => setCreating(null)}>Cancel perfume creation</button>}
-        </>
-      )}
-    </>
+    </div>
   )
 }
 
 export default function MarketplaceMatching({ matching, shopId }) {
   const model = useShopStatus()
-  const shop = model.shops?.find(item => item.id === shopId) ?? model.shops?.[0]
+  const shops = model.shops?.filter(item => item.state !== 'unsupported') ?? []
+  const shop = shops.find(item => item.id === shopId) ?? shops[0]
   return (
     <>
       {!model.shops && !model.error && <p role="status">Loading marketplace shops…</p>}
@@ -306,27 +365,14 @@ export default function MarketplaceMatching({ matching, shopId }) {
       {matching ? (
         <>
           <header className="catalog-heading"><h1>SKU matching</h1></header>
-          <p className="catalog-note">Approve mappings explicitly. Registration only changes internal Supabase mappings.</p>
-          {model.shops && (
-            <div className="catalog-filters sku-filters">
-              <label>Marketplace shop<select value={shop?.id ?? ''} onChange={event => {
-                window.location.hash = `marketplaces/matching?shop=${event.target.value}`
-              }}>
-                {model.shops.map(item => <option key={item.id} value={item.id}>{item.name} · {item.marketplace}</option>)}
-              </select></label>
-            </div>
+          {shops.length > 0 && (
+            <nav className="match-shop-picker match-actions" aria-label="Marketplace shop">
+              {shops.map(item => <a className="catalog-link" key={item.id} href={`#marketplaces/matching?shop=${item.id}`}
+                aria-current={item.id === shop.id ? 'page' : undefined}>{item.name}</a>)}
+            </nav>
           )}
-          {shop && (
-            <>
-              <section className="shop-card">
-                <div className="variant-toolbar"><h2>{shop.name}</h2>
-                  <button disabled={model.busy || ['syncing', 'unsupported'].includes(shop.state)} onClick={() => model.sync(shop.id)}>Refresh shop</button>
-                </div>
-                <ShopMetrics shop={shop} />
-              </section>
-              <MatchingWorkspace key={shop.id + ':' + shop.lastSync} shop={shop} refreshShops={model.refresh} />
-            </>
-          )}
+          {shop && <MatchingWorkspace key={shop.id} shop={shop} refresh={() => model.sync(shop.id)} refreshing={model.busy} />}
+          {model.shops && !shops.length && <p>No Ozon shops are configured.</p>}
         </>
       ) : <MarketplaceOverview model={model} />}
     </>

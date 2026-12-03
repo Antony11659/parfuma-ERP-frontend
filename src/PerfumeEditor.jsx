@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { erpApi } from './auth'
 
-function BrandEditor({ brand, busy, onClose, onSave }) {
+export function BrandEditor({ brand, busy, onClose, onSave }) {
   const [name, setName] = useState(brand?.name ?? '')
   const [country, setCountry] = useState(brand?.country ?? '')
   const [error, setError] = useState('')
@@ -16,8 +16,14 @@ function BrandEditor({ brand, busy, onClose, onSave }) {
     const changed = brand
       ? Object.fromEntries(Object.entries(fields).filter(([field, value]) => value !== brand[field]))
       : fields
-    if (Object.keys(changed).length) onSave(changed)
-    else onClose()
+    if (!Object.keys(changed).length) {
+      onClose()
+      return
+    }
+    const confirmation = brand
+      ? `Update ${brand.name} for all perfumes using this brand?`
+      : `Create the brand “${fields.name}” in the shared catalog?`
+    if (window.confirm(confirmation)) onSave(changed)
   }
 
   return (
@@ -36,14 +42,27 @@ function BrandEditor({ brand, busy, onClose, onSave }) {
   )
 }
 
-export default function PerfumeEditor({ perfume, brands = [], volumes = [], onClose, onSaved, onBrandSaved }) {
+export function BrandSelector({ choices, brandId, onChange, disabled }) {
+  const [search, setSearch] = useState('')
+  const matches = choices.filter(brand => brand.id === brandId || brand.name.toLowerCase().includes(search.trim().toLowerCase()))
+  return (
+    <div className="editor-grid">
+      <label>Search brands<input value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <label>Brand<select required value={brandId} onChange={event => onChange(event.target.value)} disabled={disabled}>
+        <option value="">Select a brand</option>
+        {matches.map(brand => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
+      </select></label>
+    </div>
+  )
+}
+
+export default function PerfumeEditor({ perfume, brands = [], volumes = [], onClose, onSaved, onBrandSaved, inline = false, onBeforeSave, onSavingChange }) {
   const isNew = !perfume
   const [name, setName] = useState(perfume?.name ?? '')
   const [brandId, setBrand] = useState(perfume?.brand.id ?? '')
   const [gender, setGender] = useState(perfume?.gender ?? '')
   const [family, setFamily] = useState(perfume?.fragrance_family ?? '')
   const [selectedVolumes, setVolumes] = useState([])
-  const [search, setSearch] = useState('')
   const [brandMode, setBrandMode] = useState('')
   const [localBrands, setLocalBrands] = useState([])
   const [busy, setBusy] = useState('')
@@ -60,10 +79,10 @@ export default function PerfumeEditor({ perfume, brands = [], volumes = [], onCl
     .map(brand => [brand.id, brand])).values()]
     .sort((a, b) => a.name.localeCompare(b.name))
   const selectedBrand = choices.find(brand => brand.id === brandId)
-  const matches = choices.filter(brand => brand.id === brandId || brand.name.toLowerCase().includes(search.trim().toLowerCase()))
 
   useEffect(() => {
     const element = dialog.current
+    if (!element) return
     element.showModal()
     return () => { if (element.open) element.close() }
   }, [])
@@ -109,7 +128,6 @@ export default function PerfumeEditor({ perfume, brands = [], volumes = [], onCl
       })
       setLocalBrands(current => [...current, brand])
       setBrand(brand.id)
-      setSearch('')
       setBrandMode('')
       setMessage(edit ? 'Brand updated.' : 'Brand added.')
       onBrandSaved?.()
@@ -141,7 +159,9 @@ export default function PerfumeEditor({ perfume, brands = [], volumes = [], onCl
       onClose()
       return
     }
+    if (onBeforeSave && !onBeforeSave(body)) return
     pending.current = true
+    onSavingChange?.(true)
     setBusy('perfume')
     let saved
     try {
@@ -154,27 +174,17 @@ export default function PerfumeEditor({ perfume, brands = [], volumes = [], onCl
     } finally {
       pending.current = false
       setBusy('')
+      onSavingChange?.(false)
     }
     exitApproved.current = true
-    onSaved(saved)
+    onSaved(saved, selectedVolumes)
   }
 
-  return (
-    <dialog ref={dialog} className="perfume-editor" aria-labelledby="perfume-editor-title" onCancel={event => {
-      event.preventDefault()
-      close()
-    }}>
-      <h2 id="perfume-editor-title">{isNew ? 'Add perfume' : 'Edit perfume'}</h2>
+  const form = (
       <form onSubmit={save}>
         <fieldset disabled={Boolean(busy)}>
           <label>Perfume name<input required maxLength={200} value={name} onChange={event => setName(event.target.value)} /></label>
-          <div className="editor-grid">
-            <label>Search brands<input value={search} onChange={event => setSearch(event.target.value)} /></label>
-            <label>Brand<select required value={brandId} onChange={event => setBrand(event.target.value)} disabled={Boolean(brandMode)}>
-              <option value="">Select a brand</option>
-              {matches.map(brand => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
-            </select></label>
-          </div>
+          <BrandSelector key={localBrands.length} choices={choices} brandId={brandId} onChange={setBrand} disabled={Boolean(brandMode)} />
           <div className="editor-actions editor-brand-actions">
             <button type="button" onClick={() => { setError(''); setBrandMode('add') }} disabled={Boolean(brandMode)}>Add brand</button>
             {!isNew && <button type="button" onClick={() => { setError(''); setBrandMode('edit') }} disabled={!selectedBrand || Boolean(brandMode)}>Edit selected brand</button>}
@@ -189,7 +199,14 @@ export default function PerfumeEditor({ perfume, brands = [], volumes = [], onCl
             </select></label>
             <label>Fragrance family<input maxLength={200} value={family} onChange={event => setFamily(event.target.value)} /></label>
           </div>
-          {isNew && <fieldset className="editor-volumes"><legend>Initial volume variants</legend>
+          {inline && isNew ? <label>Volume
+            <select required value={selectedVolumes[0] ?? ''} onChange={event => {
+              setVolumes(event.target.value ? [Number(event.target.value)] : [])
+            }}>
+              <option value="">Select volume</option>
+              {volumes.map(({ volume_ml }) => <option key={volume_ml} value={volume_ml}>{volume_ml} ml</option>)}
+            </select>
+          </label> : isNew && <fieldset className="editor-volumes"><legend>Initial volume variants</legend>
             <div>
               {volumes.map(({ volume_ml }) => <label key={volume_ml}>
                 <input type="checkbox" checked={selectedVolumes.includes(volume_ml)}
@@ -203,10 +220,20 @@ export default function PerfumeEditor({ perfume, brands = [], volumes = [], onCl
         {error && <p role="alert">{error}</p>}
         {message && <p role="status">{message}</p>}
         <div className="editor-actions">
-          <button type="button" onClick={close} disabled={Boolean(busy)}>Cancel</button>
-          <button className="primary" disabled={Boolean(busy || brandMode)}>{busy === 'perfume' ? 'Saving…' : 'Save perfume'}</button>
+          {!inline && <button type="button" onClick={close} disabled={Boolean(busy)}>Cancel</button>}
+          <button className="primary" disabled={Boolean(busy || brandMode)}>{busy === 'perfume' ? 'Saving…' : inline ? 'Create and link' : 'Save perfume'}</button>
         </div>
       </form>
+  )
+
+  if (inline) return form
+  return (
+    <dialog ref={dialog} className="perfume-editor" aria-labelledby="perfume-editor-title" onCancel={event => {
+      event.preventDefault()
+      close()
+    }}>
+      <h2 id="perfume-editor-title">{isNew ? 'Add perfume' : 'Edit perfume'}</h2>
+      {form}
     </dialog>
   )
 }

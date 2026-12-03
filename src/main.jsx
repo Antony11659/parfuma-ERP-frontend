@@ -64,6 +64,7 @@ function AuthenticatedApp() {
   const [error, setError] = useState('')
 
   async function signOut() {
+    if (!window.dispatchEvent(new window.Event('erp:sign-out', { cancelable: true }))) return
     setSigningOut(true)
     setError('')
     try {
