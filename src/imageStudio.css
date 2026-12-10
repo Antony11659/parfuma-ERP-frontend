@@ -3,6 +3,7 @@
 .studio-workspace { display: grid; grid-template-columns: minmax(250px, 1fr) minmax(0, 1.7fr); gap: 16px; }
 .studio-panel { padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); min-width: 0; margin: 0; }
 .studio-panel legend { padding: 0 6px; font-weight: 700; }
+.studio-filters { margin-bottom: 12px; }
 .studio-search { display: flex; align-items: end; gap: 6px; }
 .studio-search label { display: grid; gap: 4px; flex: 1; min-width: 0; font-size: .88rem; }
 .studio-search input { min-height: 42px; width: 100%; border: 1px solid #554565; border-radius: 8px; padding: 7px; background: #120e1b; color: inherit; }
@@ -24,6 +25,7 @@
 }
 .studio-confirmation::backdrop { background: #0c0915c9; }
 .studio-confirmation form { display: grid; gap: 12px; }
+.studio-confirmation-preview { display: block; width: 100%; height: min(28vh, 220px); object-fit: contain; }
 .studio-file-name { overflow-wrap: anywhere; }
 .studio-dialog-actions { justify-content: flex-end; }
 .studio-check { display: flex; align-items: start; gap: 6px; line-height: 1.4; }

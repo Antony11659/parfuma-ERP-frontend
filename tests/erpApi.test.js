@@ -163,10 +163,11 @@ test('image studio sends approved reference bytes and reads authenticated WebP b
       return new Response('candidate', { headers: { 'Content-Type': 'image/webp' } })
     },
   })
-  assert.equal((await request('/erp/image-studio/perfumes/26/jobs', { method: 'POST', image, sourceApproved: true, sourceUsagePermitted: true })).status, 'queued')
+  assert.equal((await request('/erp/image-studio/perfumes/26/jobs', { method: 'POST', image, sourceApproved: true, sourceUsagePermitted: true, padReference: true })).status, 'queued')
   assert.equal(requestHeaders[0]['Content-Type'], 'application/octet-stream')
   assert.equal(requestHeaders[0]['X-Source-Approved'], 'true')
   assert.equal(requestHeaders[0]['X-Source-Usage-Permitted'], 'true')
+  assert.equal(requestHeaders[0]['X-Pad-Reference'], 'true')
   const preview = await request('/erp/image-studio/jobs/local/preview', { responseType: 'webp' })
   assert.equal(await preview.text(), 'candidate')
   assert.equal(requestHeaders[1].Authorization, 'Bearer fixture')

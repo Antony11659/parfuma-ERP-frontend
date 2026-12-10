@@ -21,28 +21,42 @@ function usePreview(blob, sniff = false) {
   return preview && preview.blob === blob ? preview.url : null
 }
 
-function PerfumePicker({ disabled, onSelect, selected }) {
+function PerfumePicker({ disabled, onSelect, refresh, selected }) {
   const [search, setSearch] = useState('')
-  const [query, setQuery] = useState({ q: '', page: 1 })
+  const [query, setQuery] = useState({ q: '', view: 'missing', page: 1 })
   const [result, setResult] = useState(null)
   useEffect(() => {
     const controller = new AbortController()
-    const params = new URLSearchParams({ q: query.q, page: query.page, pageSize: 12 })
+    const params = new URLSearchParams({ q: query.q, view: query.view, page: query.page, pageSize: 12 })
     erpApi.request(`/erp/image-library/perfumes?${params}`, { signal: controller.signal }).then(
-      data => { if (!controller.signal.aborted) setResult({ query, data }) },
-      error => { if (!controller.signal.aborted) setResult({ query, error }) },
+      data => {
+        if (controller.signal.aborted) return
+        const lastPage = Math.max(1, Math.ceil(data.total / data.pageSize))
+        if (query.page > lastPage) {
+          setQuery(previous => previous === query ? { ...query, page: lastPage } : previous)
+          return
+        }
+        setResult({ query, refresh, data })
+      },
+      error => { if (!controller.signal.aborted) setResult({ query, refresh, error }) },
     )
     return () => controller.abort()
-  }, [query])
+  }, [query, refresh])
 
-  const current = result?.query === query ? result : null
+  const current = result?.query === query && result.refresh === refresh ? result : null
   const data = current?.data
   return (
     <fieldset className="studio-panel" disabled={disabled}>
       <legend>Active perfume</legend>
+      <div className="library-filters studio-filters" role="group" aria-label="Filter active perfumes">
+        {[['missing', 'Missing images'], ['active', 'All perfumes']].map(([view, label]) => (
+          <button key={view} type="button" aria-pressed={query.view === view}
+            onClick={() => setQuery(previous => ({ ...previous, view, page: 1 }))}>{label}</button>
+        ))}
+      </div>
       <form className="studio-search" onSubmit={event => {
         event.preventDefault()
-        setQuery({ q: search.trim(), page: 1 })
+        setQuery(previous => ({ ...previous, q: search.trim(), page: 1 }))
       }}>
         <label>Search by perfume or brand<input type="search" value={search} maxLength={100} onChange={event => setSearch(event.target.value)} /></label>
         <button type="submit">Search</button>
@@ -52,16 +66,18 @@ function PerfumePicker({ disabled, onSelect, selected }) {
       {current?.error && <div className="actions"><p role="alert">{current.error.message}</p><button onClick={() => setQuery({ ...query })}>Try again</button></div>}
       {data && (
         <>
+          <p className="library-result-count" role="status">{data.total.toLocaleString('en')} {data.total === 1 ? 'perfume' : 'perfumes'}</p>
           <ul className="studio-perfumes">
             {data.items.map(perfume => (
               <li key={perfume.id}>
                 <button type="button" aria-pressed={selected?.id === perfume.id} onClick={() => onSelect(perfume)}>
                   <strong>{perfume.name}</strong><span>{perfume.brand.name}</span>
+                  {query.view === 'active' && <span>{perfume.primary_master_image ? 'Primary master registered' : 'No primary master'}</span>}
                 </button>
               </li>
             ))}
           </ul>
-          {data.total === 0 ? <p>No active perfumes match this search.</p> : (
+          {data.total === 0 ? <p>No perfumes match this view.</p> : (
             <div className="library-pagination">
               <button disabled={query.page === 1} onClick={() => setQuery({ ...query, page: query.page - 1 })}>Previous</button>
               <span>Page {query.page} of {Math.ceil(data.total / data.pageSize)}</span>
@@ -106,6 +122,8 @@ function ReferenceConfirmation({ file, perfume, onCancel, onConfirm }) {
   const dialog = useRef(null)
   const [approved, setApproved] = useState(false)
   const [permitted, setPermitted] = useState(false)
+  const [padReference, setPadReference] = useState(false)
+  const referenceUrl = usePreview(file, true)
 
   useEffect(() => {
     const modal = dialog.current
@@ -118,12 +136,14 @@ function ReferenceConfirmation({ file, perfume, onCancel, onConfirm }) {
       onCancel={event => { event.preventDefault(); onCancel() }}>
       <form onSubmit={event => {
         event.preventDefault()
-        if (approved && permitted) onConfirm(file)
+        if (approved && permitted) onConfirm(file, padReference)
       }}>
         <h3 id="studio-confirmation-title">Confirm image use</h3>
         <p className="studio-file-name">{file.name} · {perfume.name}</p>
+        {referenceUrl && <img className="studio-confirmation-preview" src={referenceUrl} alt="Full reference for crop review" />}
         <label className="studio-check"><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)} /> The owner approved this source for this perfume.</label>
         <label className="studio-check"><input type="checkbox" checked={permitted} onChange={event => setPermitted(event.target.checked)} /> We have permission to use and adapt this image.</label>
+        <label className="studio-check"><input type="checkbox" checked={padReference} onChange={event => setPadReference(event.target.checked)} /> Add edge padding. I checked that the entire bottle is visible and no part is cropped.</label>
         <div className="actions studio-dialog-actions">
           <button type="button" onClick={onCancel}>Cancel</button>
           <button className="primary" disabled={!approved || !permitted}>Confirm</button>
@@ -133,7 +153,7 @@ function ReferenceConfirmation({ file, perfume, onCancel, onConfirm }) {
   )
 }
 
-export default function ImageStudio({ onPublished }) {
+export default function ImageStudio({ onPublished, refresh }) {
   const [selected, setSelected] = useState(null)
   const [source, setSource] = useState(null)
   const [pendingFile, setPendingFile] = useState(null)
@@ -204,7 +224,7 @@ export default function ImageStudio({ onPublished }) {
     setPendingFile(file)
   }
 
-  async function submit(file) {
+  async function submit(file, padReference) {
     if (busy || !selected || !file) return
     setPendingFile(null)
     setSource(file)
@@ -213,7 +233,7 @@ export default function ImageStudio({ onPublished }) {
     setSubmitting(true)
     try {
       setJob(await erpApi.request(`${base}/perfumes/${selected.id}/jobs`, {
-        method: 'POST', image: file, sourceApproved: true, sourceUsagePermitted: true, timeoutMs: 45000,
+        method: 'POST', image: file, sourceApproved: true, sourceUsagePermitted: true, padReference, timeoutMs: 45000,
       }))
     } catch (failure) {
       setError(failure.message)
@@ -242,7 +262,7 @@ export default function ImageStudio({ onPublished }) {
       <header><h2 id="studio-title">Image Studio</h2><p>Compose a private candidate from an approved local reference.</p></header>
       <div className="studio-workspace">
         <div className="studio-controls">
-          <PerfumePicker disabled={busy} selected={selected} onSelect={perfume => {
+          <PerfumePicker disabled={busy} refresh={refresh} selected={selected} onSelect={perfume => {
             if (selected?.id === perfume.id) return
             resetResult()
             setChooseError('')
@@ -263,7 +283,7 @@ export default function ImageStudio({ onPublished }) {
           {submitting && <p role="status" className="studio-status">Submitting reference…</p>}
           {(error || job?.error) && <div className="actions">
             <p role="alert">{error || job.error.message}</p>
-            <button type="button" disabled={busy} onClick={() => submit(source)}>Retry composition</button>
+            <button type="button" disabled={busy} onClick={() => setPendingFile(source)}>Review reference and retry</button>
           </div>}
           {readError && <div className="actions"><p role="alert">{readError}</p>
             <button onClick={() => { setReadError(''); setAttempt(value => value + 1) }}>Retry status</button>

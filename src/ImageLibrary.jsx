@@ -184,7 +184,7 @@ export default function ImageLibrary({ preview, studio }) {
         <>
           <div hidden={showStudio}><LibraryStats refresh={refresh} />{!showStudio && <LibraryCatalog />}</div>
           {showStudio && <Suspense fallback={<p role="status">Loading Image Studio…</p>}>
-            <ImageStudio onPublished={() => setRefresh(value => value + 1)} />
+            <ImageStudio refresh={refresh} onPublished={() => setRefresh(value => value + 1)} />
           </Suspense>}
         </>
       )}
