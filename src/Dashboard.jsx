@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Box, ChevronDown, ClipboardList, FlaskConical, Images, LayoutDashboard, Settings, ShoppingBag, Wallet } from 'lucide-react'
 import { Catalog, PerfumeDetails, perfumeTabs } from './PerfumeCatalog'
 import MarketplaceMatching from './MarketplaceMatching'
+import WebsiteOrders from './WebsiteOrders'
 import ImageLibrary from './ImageLibrary'
 
 const businessMetrics = ['Total revenue', 'Net profit', "Today's orders", 'Orders to process']
@@ -95,7 +96,8 @@ export default function Dashboard({ brand, email, action, error, preview }) {
   const isCatalog = path === '#perfumes' || (detail && (Object.hasOwn(perfumeTabs, detailsTab) || ['variants', 'skus'].includes(detailsTab)))
   const isMatching = path === '#marketplaces/matching'
   const isMarketplace = path === '#marketplaces' || isMatching
-  const active = pages.find(item => item.href === (isCatalog ? '#perfumes' : path)) ?? pages[0]
+  const isWebsiteOrders = path === '#orders/website'
+  const active = pages.find(item => item.href === (isCatalog ? '#perfumes' : isWebsiteOrders ? '#orders' : path)) ?? pages[0]
 
   return (
     <div className="workspace">
@@ -128,6 +130,17 @@ export default function Dashboard({ brand, email, action, error, preview }) {
           <main className="overview">
             {error && <p role="alert">{error}</p>}
             <ImageLibrary preview={preview} studio={new URLSearchParams(query).get('view') === 'studio'} />
+          </main>
+        ) : active.href === '#orders' ? (
+          <main className="overview">
+            {isWebsiteOrders ? <WebsiteOrders preview={preview} /> : <>
+              <h1>Orders</h1>
+              <div className="order-channels">
+                <section><h2>Marketplace Orders</h2><p>Not connected yet</p></section>
+                <a href="#orders/website"><h2>Website Orders</h2><span aria-hidden="true">→</span></a>
+                <section><h2>Offline Orders</h2><p>Not connected yet</p></section>
+              </div>
+            </>}
           </main>
         ) : isMarketplace && !preview ? (
           <main className={isMatching ? 'overview catalog-workspace' : 'overview'}>
