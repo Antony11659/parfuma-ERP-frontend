@@ -24,7 +24,39 @@ function shortOrderNumber(value) {
   return characters.length > 8 ? '…' + characters.slice(-8).join('') : characters.join('')
 }
 
-function OrderBrowser({ orders }) {
+function TelegramStatus({ order, refresh }) {
+  const [feedback, setFeedback] = useState('')
+  const job = order.telegram
+  if (!job) return <p>Telegram · No notification record</p>
+  const expired = job.state === 'sending' && Date.parse(job.lease_until) < Date.now()
+  const uncertain = job.failure_reason === 'SEND_OUTCOME_UNKNOWN'
+  const reason = uncertain ? 'Delivery unconfirmed' : job.failure_reason?.replaceAll('_', ' ')
+  async function requeue() {
+    const question = job.hasMessage
+      ? 'Have you checked the staff chat and confirmed that the shipment update is missing for order №' + order.id + '?'
+      : 'Have you checked the staff chat and confirmed that order №' + order.id +
+        ' is missing? Queuing another alert could create a duplicate.'
+    if (!window.confirm(question)) return
+    setFeedback('Queuing…')
+    try {
+      await erpApi.request('/erp/website-orders/' + order.id + '/telegram/retry', {
+        method: 'POST', body: { attempts: job.attempts, state: job.state, checkedChat: true, hasMessage: job.hasMessage },
+      })
+      setFeedback('Queued. Refresh to check delivery.')
+      refresh()
+    } catch {
+      setFeedback('Could not confirm the retry. Refresh the orders and check the staff chat.')
+    }
+  }
+  return <>
+    <p>Telegram · {expired ? 'Interrupted' : job.state} · Attempts {job.attempts}
+      {reason && job.state !== 'sending' && ' · ' + reason}</p>
+    {feedback ? <p role="status">{feedback}</p> : (expired || job.state === 'blocked') &&
+      <button onClick={requeue}>{job.hasMessage ? 'Retry shipment update' : 'Retry missing Telegram alert'}</button>}
+  </>
+}
+
+function OrderBrowser({ orders, refresh }) {
   const [selected, select] = useState(null)
   const order = orders.find(row => row.id === selected) ?? orders[0]
   const finance = order.finance
@@ -32,16 +64,22 @@ function OrderBrowser({ orders }) {
     <div className="order-list" aria-label="Confirmed paid orders">
       {orders.map(row => <button key={row.id} className="order-choice" aria-pressed={row.id === order.id}
         onClick={() => select(row.id)}>
-        <strong>Order {shortOrderNumber(row.order_number)}</strong>
+        <strong>#{row.id} · {shortOrderNumber(row.order_number)}</strong>
         {row.finance && <b>{money(row.finance.amountPaid)}</b>}
         <small>Created at {row.created_at ? dateFormat.format(new Date(row.created_at)) + ' MSK' : '—'}</small>
         <small>Promo · {row.promo ?? 'Not recorded'}</small>
+        {row.telegram?.state === 'blocked' && <strong>Telegram blocked</strong>}
       </button>)}
     </div>
     <section className="order-detail" aria-label="Order details">
       <button className="list-back" onClick={() => select(null)}>← Order list</button>
       <h2>Order {order.order_number}</h2>
+      <p>Internal ID · {order.id}</p>
+      {[order.deliveries].flat().filter(d => d?.external_posting_number).map(d =>
+        <p key={d.external_posting_number}>Ozon · {d.external_posting_number}</p>)}
       <p>Delivery · {delivery(order)}</p>
+      <TelegramStatus key={[order.id, order.telegram?.state, order.telegram?.attempts, order.telegram?.failure_reason].join('-')}
+        order={order} refresh={refresh} />
       <p>Promo · {order.promo ?? 'Not recorded'}</p>
       <h3>Packing list</h3>
       {order.items.length ? order.items.map((item, i) => <div className="pack-item" key={i}>
@@ -73,9 +111,10 @@ function PaidOrders({ page, changePage }) {
     <p className="order-caption">Confirmed paid orders · Newest first</p>
     {failed ? <div role="alert">Could not load orders. <button onClick={() => { setFailed(false); retry(attempt + 1) }}>Retry</button></div>
       : !result ? <p role="status">Loading orders…</p>
-      : result.orders.length ? <OrderBrowser orders={result.orders} />
+      : result.orders.length ? <OrderBrowser orders={result.orders} refresh={() => retry(value => value + 1)} />
       : <p>No paid orders on this page.</p>}
     <div className="actions">
+      {result && !failed && <button onClick={() => retry(value => value + 1)}>Refresh orders</button>}
       {page > 1 && <button onClick={() => changePage(page - 1)}>Previous</button>}
       {result?.hasMore && <button onClick={() => changePage(page + 1)}>Next</button>}
     </div>
