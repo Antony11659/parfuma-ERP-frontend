@@ -118,45 +118,11 @@ function Validation({ details }) {
   )
 }
 
-function ReferenceConfirmation({ file, perfume, onCancel, onConfirm }) {
-  const dialog = useRef(null)
-  const [approved, setApproved] = useState(false)
-  const [permitted, setPermitted] = useState(false)
-  const [padReference, setPadReference] = useState(false)
-  const referenceUrl = usePreview(file, true)
-
-  useEffect(() => {
-    const modal = dialog.current
-    modal.showModal()
-    return () => modal.close()
-  }, [])
-
-  return (
-    <dialog ref={dialog} className="studio-confirmation" aria-labelledby="studio-confirmation-title"
-      onCancel={event => { event.preventDefault(); onCancel() }}>
-      <form onSubmit={event => {
-        event.preventDefault()
-        if (approved && permitted) onConfirm(file, padReference)
-      }}>
-        <h3 id="studio-confirmation-title">Confirm image use</h3>
-        <p className="studio-file-name">{file.name} · {perfume.name}</p>
-        {referenceUrl && <img className="studio-confirmation-preview" src={referenceUrl} alt="Full reference for crop review" />}
-        <label className="studio-check"><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)} /> The owner approved this source for this perfume.</label>
-        <label className="studio-check"><input type="checkbox" checked={permitted} onChange={event => setPermitted(event.target.checked)} /> We have permission to use and adapt this image.</label>
-        <label className="studio-check"><input type="checkbox" checked={padReference} onChange={event => setPadReference(event.target.checked)} /> Add edge padding. I checked that the entire bottle is visible and no part is cropped.</label>
-        <div className="actions studio-dialog-actions">
-          <button type="button" onClick={onCancel}>Cancel</button>
-          <button className="primary" disabled={!approved || !permitted}>Confirm</button>
-        </div>
-      </form>
-    </dialog>
-  )
-}
-
 export default function ImageStudio({ onPublished, refresh }) {
   const [selected, setSelected] = useState(null)
   const [source, setSource] = useState(null)
-  const [pendingFile, setPendingFile] = useState(null)
+  const [sessionConfirmed, setSessionConfirmed] = useState(false)
+  const [padReference, setPadReference] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [publication, setPublication] = useState(null)
   const [job, setJob] = useState(null)
@@ -220,20 +186,18 @@ export default function ImageStudio({ onPublished, refresh }) {
       setChooseError('Choose a nonempty PNG, JPEG or WebP file of 20 MiB or less.')
       return
     }
-    setChooseError('')
-    setPendingFile(file)
+    void submit(file)
   }
 
-  async function submit(file, padReference) {
-    if (busy || !selected || !file) return
-    setPendingFile(null)
+  async function submit(file) {
+    if (!sessionConfirmed || busy || !selected || !file) return
     setSource(file)
     setChooseError('')
     resetResult()
     setSubmitting(true)
     try {
       setJob(await erpApi.request(`${base}/perfumes/${selected.id}/jobs`, {
-        method: 'POST', image: file, sourceApproved: true, sourceUsagePermitted: true, padReference, timeoutMs: 45000,
+        method: 'POST', image: file, sourceApproved: sessionConfirmed, sourceUsagePermitted: sessionConfirmed, padReference, timeoutMs: 45000,
       }))
     } catch (failure) {
       setError(failure.message)
@@ -269,21 +233,31 @@ export default function ImageStudio({ onPublished, refresh }) {
             setSource(null)
             setSelected(perfume)
           }} />
-          <input ref={fileInput} type="file" hidden onChange={chooseSource} />
-          <button className="primary studio-choose" type="button" disabled={busy || !selected}
+          <fieldset className="studio-panel studio-options" disabled={busy}>
+            <legend>Reference images</legend>
+            <label className="studio-check">
+              <input type="checkbox" checked={sessionConfirmed} onChange={event => setSessionConfirmed(event.target.checked)} />
+              I confirm that every reference I select this session has owner approval for its perfume and we have permission to use and adapt it.
+            </label>
+            <label className="studio-check">
+              <input type="checkbox" checked={padReference} onChange={event => setPadReference(event.target.checked)} />
+              Add edge padding
+            </label>
+            <small>Use padding only when the entire bottle is visible. Processing starts when you choose an image.</small>
+          </fieldset>
+          <input disabled={busy || !selected || !sessionConfirmed} ref={fileInput} type="file" hidden onChange={chooseSource} />
+          <button className="primary studio-choose" type="button" disabled={busy || !selected || !sessionConfirmed}
             onClick={() => fileInput.current.click()}>
             <ImagePlus size={18} aria-hidden="true" /> Choose Image
           </button>
           {chooseError && <p role="alert">{chooseError}</p>}
-          {pendingFile && <ReferenceConfirmation file={pendingFile} perfume={selected}
-            onCancel={() => setPendingFile(null)} onConfirm={submit} />}
         </div>
         <div className="studio-results">
           {job && <p role="status" className="studio-status">{labels[job.status]}</p>}
           {submitting && <p role="status" className="studio-status">Submitting reference…</p>}
           {(error || job?.error) && <div className="actions">
             <p role="alert">{error || job.error.message}</p>
-            <button type="button" disabled={busy} onClick={() => setPendingFile(source)}>Review reference and retry</button>
+            <button type="button" disabled={busy || !sessionConfirmed} onClick={() => submit(source)}>Retry processing</button>
           </div>}
           {readError && <div className="actions"><p role="alert">{readError}</p>
             <button onClick={() => { setReadError(''); setAttempt(value => value + 1) }}>Retry status</button>

@@ -14,20 +14,8 @@
 .studio-perfumes button[aria-pressed="true"] { border-color: var(--violet); background: #2b1b45; }
 .studio-panel h3 ~ * { margin-top: 9px; }
 .studio-choose { display: inline-flex; align-items: center; gap: 8px; justify-self: start; }
-.studio-confirmation {
-  width: min(400px, calc(100% - 32px));
-  max-height: calc(100% - 32px);
-  padding: 18px;
-  border: 1px solid #554565;
-  border-radius: 12px;
-  background: var(--panel);
-  color: inherit;
-}
-.studio-confirmation::backdrop { background: #0c0915c9; }
-.studio-confirmation form { display: grid; gap: 12px; }
-.studio-confirmation-preview { display: block; width: 100%; height: min(28vh, 220px); object-fit: contain; }
-.studio-file-name { overflow-wrap: anywhere; }
-.studio-dialog-actions { justify-content: flex-end; }
+.studio-options { display: grid; gap: 12px; }
+.studio-options small { color: var(--muted); line-height: 1.4; }
 .studio-check { display: flex; align-items: start; gap: 6px; line-height: 1.4; }
 .studio-check input { margin-top: 4px; accent-color: var(--violet); }
 .studio-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
