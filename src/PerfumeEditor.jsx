@@ -56,13 +56,23 @@ export function BrandSelector({ choices, brandId, onChange, disabled }) {
   )
 }
 
-export default function PerfumeEditor({ perfume, brands = [], volumes = [], onClose, onSaved, onBrandSaved, inline = false, onBeforeSave, onSavingChange }) {
+export default function PerfumeEditor({ perfume, brands = [], volumes = [], onClose, onSaved, onBrandSaved, inline = false, draft, onDraftChange, onBeforeSave, onSavingChange }) {
   const isNew = !perfume
-  const [name, setName] = useState(perfume?.name ?? '')
-  const [brandId, setBrand] = useState(perfume?.brand.id ?? '')
-  const [gender, setGender] = useState(perfume?.gender ?? '')
-  const [family, setFamily] = useState(perfume?.fragrance_family ?? '')
-  const [selectedVolumes, setVolumes] = useState([])
+  const [fields, setFields] = useState({
+    name: perfume?.name ?? '', brandId: perfume?.brand.id ?? '', gender: perfume?.gender ?? '',
+    family: perfume?.fragrance_family ?? '', selectedVolumes: [],
+  })
+  const { name, brandId, gender, family, selectedVolumes: chosen } = { ...fields, ...draft }
+  const selectedVolumes = inline ? chosen.filter(ml => volumes.some(item => item.volume_ml === ml)) : chosen
+  function change(patch) {
+    if (onDraftChange) onDraftChange({ ...draft, ...patch })
+    else setFields(current => ({ ...current, ...patch }))
+  }
+  const setName = name => change({ name })
+  const setBrand = brandId => change({ brandId })
+  const setGender = gender => change({ gender })
+  const setFamily = family => change({ family })
+  const setVolumes = value => change({ selectedVolumes: typeof value === 'function' ? value(selectedVolumes) : value })
   const [brandMode, setBrandMode] = useState('')
   const [localBrands, setLocalBrands] = useState([])
   const [busy, setBusy] = useState('')

@@ -118,11 +118,29 @@ function ProductPhoto({ row }) {
     : <span className="matching-photo missing-thumb">Photo unavailable</span>
 }
 
-function MatchForm({ row, shop, busy, setBusy, onLink }) {
-  const [mode, setMode] = useState('existing')
-  const [perfume, setPerfume] = useState(null)
-  const [volume, setVolume] = useState('')
-  const [created, setCreated] = useState(null)
+function catalogChoice(candidate) {
+  return { id: candidate.perfumeId, name: candidate.perfumeName,
+    brand: { id: candidate.brandId, name: candidate.brandName } }
+}
+
+function MatchForm({ row, shop, busy, setBusy, onLink, draft, update }) {
+  const suggestion = row.suggestion?.confidence ? row.suggestion : null
+  const warnings = suggestion?.warnings ?? []
+  const conflict = warnings.includes('volume_conflict')
+  const missing = warnings.includes('variant_not_registered')
+  const unknown = warnings.includes('perfume_not_found')
+  const exact = suggestion?.confidence === 'exact' && !conflict && !missing && !warnings.includes('ambiguous_perfume')
+  const { mode = 'existing', created, selection } = draft
+  const perfume = selection ? selection.perfume : (exact || missing) && suggestion.perfumeId
+    && !warnings.includes('ambiguous_perfume') ? catalogChoice(suggestion) : null
+  const volume = selection ? selection.volume : exact ? String(suggestion.registeredVariant?.volumeMl ?? '') : ''
+  const variants = useCatalogRead(mode === 'existing' && perfume ? `/erp/perfumes/${perfume.id}/variants` : null)
+  const registered = variants.data?.some(item => String(item.volume_ml) === volume)
+  const selectPerfume = next => update({ selection: { perfume: next, volume: '' } })
+  const createDraft = draft.create ?? {
+    name: unknown ? suggestion.extractedPerfumeName ?? '' : '',
+    selectedVolumes: unknown && !conflict && suggestion.extractedVolume != null ? [suggestion.extractedVolume] : [],
+  }
   const brands = useCatalogRead(mode === 'create' ? '/erp/brands' : null, true)
   const volumes = useCatalogRead(mode === 'create' ? '/erp/volumes' : null)
   const confirmed = (name, ml, create = false) => window.confirm(
@@ -140,20 +158,43 @@ function MatchForm({ row, shop, busy, setBusy, onLink }) {
         </div>
       ) : (
         <>
+          {suggestion && <div className="match-suggestion">
+            <div className="match-actions">
+              <strong className={exact ? 'exact' : ''}>{exact ? 'Exact match' : unknown ? 'No catalog match'
+                : warnings.includes('ambiguous_perfume') ? 'Ambiguous match' : 'Possible match'}</strong>
+              <span>{suggestion.perfumeName || suggestion.extractedPerfumeName}
+                {suggestion.brandName && ` · ${suggestion.brandName}`}
+                {suggestion.extractedVolume != null && ` · ${suggestion.extractedVolume} ml`}</span>
+            </div>
+            {missing && <p>Volume not registered for this perfume. Register it or select a registered volume.</p>}
+            {unknown && <p>Use Create perfume and select the brand manually.</p>}
+            {conflict && <p>Conflicting volumes — {(suggestion.evidence ?? []).filter(line => /^(offerId|title|attribute): [\d.]+ ml$/.test(line))
+              .map(line => line.replace('offerId:', 'Offer ID:').replace('attribute:', 'Ozon attribute:').replace('title:', 'Title:')).join(' · ')}. Select a volume manually.</p>}
+            {warnings.includes('perfume_conflict') && <p>Offer ID and product title disagree. Check the perfume.</p>}
+            {mode === 'existing' && suggestion.perfumeId && !exact && !missing && (
+              <button type="button" disabled={busy} onClick={() => selectPerfume(catalogChoice(suggestion))}>Select {suggestion.perfumeName} · {suggestion.brandName}</button>
+            )}
+            {mode === 'existing' && suggestion.alternatives?.length > 0 && <div className="match-actions">
+              Alternatives
+              {suggestion.alternatives.map(item => <button key={item.perfumeId} type="button" disabled={busy}
+                onClick={() => selectPerfume(catalogChoice(item))}>{item.perfumeName} · {item.brandName}</button>)}
+            </div>}
+          </div>}
           <div className="match-actions" role="group" aria-label="Matching method">
-            <button type="button" aria-pressed={mode === 'existing'} disabled={busy} onClick={() => setMode('existing')}>Existing perfume</button>
-            <button type="button" aria-pressed={mode === 'create'} disabled={busy} onClick={() => setMode('create')}>Create perfume</button>
+            <button type="button" aria-pressed={mode === 'existing'} disabled={busy} onClick={() => update({ mode: 'existing' })}>Existing perfume</button>
+            <button type="button" aria-pressed={mode === 'create'} disabled={busy} onClick={() => update({ mode: 'create' })}>Create perfume</button>
           </div>
           {mode === 'existing' ? (
-            <form onSubmit={event => {
-              event.preventDefault()
-              if (!busy && perfume && volume && confirmed(perfume.name, volume)) onLink(perfume.id, Number(volume))
-            }}>
+            <form onSubmit={event => event.preventDefault()}>
               <fieldset disabled={busy} className="workspace-fields">
-                <PerfumePicker value={perfume} onChange={next => { setPerfume(next); setVolume('') }} />
-                <MappingVolume perfumeId={perfume?.id} value={volume} onChange={setVolume} />
+                <PerfumePicker value={perfume} onChange={selectPerfume} />
+                <MappingVolume perfumeId={perfume?.id} read={variants} value={volume} onChange={next => update({ selection: { perfume, volume: next } })} />
                 <div className="match-actions">
-                  <button className="primary" disabled={!perfume || !volume}>{busy ? 'Linking…' : 'Link SKU'}</button>
+                  <button type="button" className="primary" disabled={!perfume || !registered} onClick={() => {
+                    if (!busy && registered && ((exact && !selection) || confirmed(perfume.name, volume))) {
+                      onLink(perfume.id, Number(volume))
+                    }
+                  }}>{busy ? 'Linking…' : 'Link SKU'}</button>
                 </div>
               </fieldset>
             </form>
@@ -162,11 +203,11 @@ function MatchForm({ row, shop, busy, setBusy, onLink }) {
               <ReadState read={brands} loading="Loading brands…" />
               <ReadState read={volumes} loading="Loading volumes…" />
               {brands.data && volumes.data && (
-                <PerfumeEditor inline brands={brands.data} volumes={volumes.data} onBrandSaved={brands.retry}
+                <PerfumeEditor inline draft={createDraft} onDraftChange={create => update({ create })} brands={brands.data} volumes={volumes.data} onBrandSaved={brands.retry}
                   onSavingChange={setBusy} onBeforeSave={fields => confirmed(fields.name, fields.volumes[0], true)}
                   onSaved={(value, selectedVolumes) => {
                     const target = { id: value.id, name: value.name, volume: selectedVolumes[0] }
-                    setCreated(target)
+                    update({ created: target })
                     onLink(target.id, target.volume)
                   }} />
               )}
@@ -179,6 +220,7 @@ function MatchForm({ row, shop, busy, setBusy, onLink }) {
 }
 
 function MatchingWorkspace({ shop, refresh, refreshing }) {
+  const [drafts, setDrafts] = useState(new Map())
   const [status, setStatus] = useState('unmatched')
   const [sale, setSale] = useState('eligible')
   const [query, setQuery] = useState('')
@@ -238,6 +280,11 @@ function MatchingWorkspace({ shop, refresh, refreshing }) {
       if (!['registered', 'alreadyRegistered'].includes(result?.status)) {
         throw new Error(result?.message || 'Could not link this SKU.')
       }
+      setDrafts(current => {
+        const next = new Map(current)
+        next.delete(row.sku)
+        return next
+      })
       setFeedback({ message: `SKU ${row.sku} linked.` })
       advance(row, true)
     } catch (error) {
@@ -327,6 +374,8 @@ function MatchingWorkspace({ shop, refresh, refreshing }) {
                 {expanded && (
                   <div className="match-expanded">
                     {row.status === 'unmatched' && !row.ignored && <MatchForm row={row} shop={shop} busy={busy} setBusy={setBusy}
+                      draft={drafts.get(row.sku) ?? {}}
+                      update={patch => setDrafts(current => new Map(current).set(row.sku, { ...current.get(row.sku), ...patch }))}
                       onLink={(perfume, volume) => link(row, perfume, volume)} />}
                     {feedback?.sku === row.sku && <p role="alert">{feedback.message}</p>}
                     <div className="match-actions">

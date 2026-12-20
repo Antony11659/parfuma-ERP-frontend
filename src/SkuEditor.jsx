@@ -27,8 +27,9 @@ export function PerfumePicker({ value, onChange }) {
   )
 }
 
-export function MappingVolume({ perfumeId, value, onChange }) {
-  const volumes = useCatalogRead(perfumeId ? `/erp/perfumes/${perfumeId}/variants` : null)
+export function MappingVolume({ perfumeId, value, onChange, read }) {
+  const local = useCatalogRead(!read && perfumeId ? `/erp/perfumes/${perfumeId}/variants` : null)
+  const volumes = read ?? local
   return (
     <>
       <label>Registered volume

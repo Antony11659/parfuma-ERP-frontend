@@ -288,6 +288,10 @@ p.mapping-warning { margin-bottom: 12px; }
 .match-summary .match-actions button { min-height: 34px; padding: 5px 10px; }
 .match-expanded { padding: 12px; border-top: 1px solid var(--line); display: grid; gap: 12px; }
 .match-form { max-width: 48rem; min-width: 0; }
+.match-suggestion { display: grid; gap: 6px; justify-items: start; font-size: .85rem; overflow-wrap: anywhere; }
+.match-suggestion strong { padding: 3px 8px; border-radius: 8px; background: var(--highlight); }
+.match-suggestion .exact { color: #83e9b5; background: #193b32; }
+.match-suggestion p { color: #f3c680; margin: 0; }
 .match-form form > fieldset { display: grid; gap: 10px; padding: 0; margin: 0; border: 0; min-width: 0; }
 @media (max-width: 850px) {
   .match-summary { grid-template-columns: 72px minmax(0, 1fr); }
