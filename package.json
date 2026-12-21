@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "image-edit": "NODE_ENV=development ERP_IMAGE_STUDIO_ENABLED=true ERP_IMAGE_PUBLICATION_ENABLED=true ERP_IMAGE_WORKER_ROOT=\"$HOME/projects/parfuma-image-worker\" WEBSITE_OZON_DELIVERY_AUTO_CREATE_ENABLED=false npm --prefix ../perfumeStoreBackend start & backend=$!; trap 'kill \"$backend\" 2>/dev/null || true' EXIT; VITE_ERP_IMAGE_STUDIO_ENABLED=true VITE_ERP_IMAGE_PUBLICATION_ENABLED=true VITE_ERP_API_BASE_URL=http://127.0.0.1:3000 npm run dev -- --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint ."
