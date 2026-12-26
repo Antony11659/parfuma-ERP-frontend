@@ -8,7 +8,10 @@
     "image-edit": "NODE_ENV=development ERP_IMAGE_STUDIO_ENABLED=true ERP_IMAGE_PUBLICATION_ENABLED=true ERP_IMAGE_WORKER_ROOT=\"$HOME/projects/parfuma-image-worker\" WEBSITE_OZON_DELIVERY_AUTO_CREATE_ENABLED=false npm --prefix ../perfumeStoreBackend start & backend=$!; trap 'kill \"$backend\" 2>/dev/null || true' EXIT; VITE_ERP_IMAGE_STUDIO_ENABLED=true VITE_ERP_IMAGE_PUBLICATION_ENABLED=true VITE_ERP_API_BASE_URL=http://127.0.0.1:3000 npm run dev -- --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "dev:full": "env -u OPENAI_API_KEY -u DOTENV_CONFIG_OVERRIDE -u DOTENV_CONFIG_PATH concurrently --kill-others --kill-timeout 5000 --names backend,frontend --prefix-colors cyan,magenta \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "NODE_ENV=development ERP_IMAGE_STUDIO_ENABLED=true ERP_IMAGE_PUBLICATION_ENABLED=true ERP_IMAGE_WORKER_ROOT=\"$HOME/projects/parfuma-image-worker\" ERP_AI_DESCRIPTION_ENABLED=true OPENAI_TEXT_MODEL=gpt-5.4-mini OPENAI_TIMEOUT_MS=30000 WEBSITE_OZON_DELIVERY_AUTO_CREATE_ENABLED=false WEBSITE_OZON_DELIVERY_SNAPSHOT_AUTO_CREATE_ENABLED=false WEBSITE_TELEGRAM_CHAT_ID=\"\" WEBSITE_TELEGRAM_BOT_TOKEN=\"\" WEBSITE_TELEGRAM_RELAY_URL=\"\" WEBSITE_TELEGRAM_RELAY_SECRET=\"\" npm --prefix ../perfumeStoreBackend start",
+    "dev:frontend": "VITE_ERP_IMAGE_STUDIO_ENABLED=true VITE_ERP_IMAGE_PUBLICATION_ENABLED=true VITE_ERP_API_BASE_URL=http://127.0.0.1:3000 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.116.0",
@@ -19,6 +22,7 @@
   "devDependencies": {
     "@eslint/js": "^9.39.2",
     "@vitejs/plugin-react": "6.3.0",
+    "concurrently": "^10.1.0",
     "eslint": "^9.39.2",
     "eslint-plugin-react": "^7.37.5",
     "vite": "8.3.8"

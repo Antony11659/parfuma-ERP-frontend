@@ -69,6 +69,12 @@ export function createErpApi({ baseUrl, getSession, allowLocalHttp = false, fetc
       throw new ErpApiError('session', 'Your session could not be verified. Sign out and sign in again.')
     }
     if (response.status === 403) throw new ErpApiError('forbidden', 'ERP staff access is required.')
+    if (!response.ok && /^\/erp\/marketplaces\/shops\/[^/]+\/descriptions\/(generate|validate)$/.test(url.pathname)) {
+      const payload = await response.clone().json().catch(() => null)
+      if (typeof payload?.code === 'string' && payload.code.startsWith('ERP_DESCRIPTION_') && typeof payload.message === 'string') {
+        throw new ErpApiError(payload.code, payload.message)
+      }
+    }
     if (response.status === 404) throw new ErpApiError('notFound', 'The requested record was not found.')
     if (!response.ok && url.pathname.startsWith('/erp/image-studio/')) {
       const payload = await response.clone().json().catch(() => null)

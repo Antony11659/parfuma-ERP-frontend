@@ -351,3 +351,12 @@ p.mapping-warning { margin-bottom: 12px; }
 .draft-issues strong, .draft-panel summary { color: var(--violet); }
 .draft-panel summary { cursor: pointer; padding: 10px 0; }
 .draft-panel pre { overflow: auto; max-height: 36vh; background: #100e17; padding: 12px; border-radius: 8px; }
+.shared-description { margin: 18px 0; border-block: 1px solid var(--line); padding-bottom: 14px; }
+.shared-description .catalog-heading { margin: 12px 0; }
+.shared-description .catalog-heading h3 { margin: 0; }
+.shared-description textarea { display: block; width: 100%; padding: 12px; color: inherit; background: #100e17; resize: vertical; font: inherit; line-height: 1.5; border: 1px solid var(--line); border-radius: 10px; }
+.shared-description textarea:focus { outline: 1px solid var(--violet); }
+.description-status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 8px; color: var(--muted); font-size: .85rem; }
+.description-status [role="status"] { color: var(--violet); }
+.shared-description p { font-size: .86rem; margin-top: 6px; }
+.shared-description [role="alert"] { color: #ffbfad; }

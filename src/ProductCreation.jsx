@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { withDescription, descriptionFragment } from './productDescription'
 import { erpApi } from './auth'
 import { ImagePreview, ReadState, useCatalogRead } from './catalogState'
 
@@ -20,11 +21,126 @@ function Issues({ issues }) {
   )
 }
 
-function DraftPreview({ result, back, close }) {
+function useDescription(shopId, perfumeId) {
+  const path = `/erp/marketplaces/shops/${shopId}/descriptions`
+  const [text, setText] = useState('')
+  const [manual, setManual] = useState(false)
+  const [generated, setGenerated] = useState(null)
+  const [validation, setValidation] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const generation = useRef(null)
+
+  useEffect(() => () => generation.current?.abort(), [])
+  useEffect(() => {
+    if (!manual || !text.trim()) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await erpApi.request(path + '/validate', {
+          method: 'POST', body: { perfumeId, description: text }, signal,
+        })
+        if (!signal.aborted) setValidation(response)
+      } catch (error) {
+        if (!signal.aborted) setValidation({ valid: false, errors: [error.message] })
+      }
+    }, 350)
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  }, [manual, path, perfumeId, text])
+
+  function edit(value) {
+    generation.current?.abort()
+    generation.current = null
+    setBusy(false)
+    setFailure('')
+    setManual(true)
+    setText(value)
+    setValidation(null)
+  }
+
+  async function generate() {
+    if (generation.current) return
+    if (manual && text.trim() && !window.confirm('Replace your manual edits with a new AI description?')) return
+    const controller = new AbortController()
+    generation.current = controller
+    setBusy(true)
+    setFailure('')
+    try {
+      const response = await erpApi.request(path + '/generate', {
+        method: 'POST', body: { perfumeId }, signal: controller.signal, timeoutMs: 90000,
+      })
+      if (controller.signal.aborted) return
+      if (!response.validation?.valid || !response.description?.trim()) {
+        setFailure('Description validation failed. Existing text was retained.')
+        return
+      }
+      setValidation(response.validation)
+      setGenerated(response)
+      setText(response.description)
+      setManual(false)
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const invalid = ['ERP_DESCRIPTION_INVALID', 'ERP_DESCRIPTION_IDENTITY', 'ERP_DESCRIPTION_FACTS'].includes(error.code)
+        setFailure((invalid ? 'Description validation failed. ' : 'AI service unavailable. ') + error.message)
+      }
+    } finally {
+      if (generation.current === controller) {
+        generation.current = null
+        setBusy(false)
+      }
+    }
+  }
+
+  return { text, edit, manual, generated, validation, busy, failure, generate }
+}
+
+function DescriptionPanel({ state, count }) {
+  const { text, edit, manual, generated, validation, busy, failure, generate } = state
+  const applied = validation?.valid && text.trim()
+  const status = !text.trim() ? 'Description missing' : !validation ? 'Validating manual edits…'
+    : !validation.valid ? 'Description validation failed' : manual ? 'Manually edited' : 'Generated'
+  return (
+    <section className="shared-description" aria-labelledby="description-heading">
+      <div className="catalog-heading">
+        <h3 id="description-heading">Product description</h3>
+        <button className="primary" disabled={busy} onClick={generate}>
+          {busy ? 'Generating…' : generated ? 'Regenerate description' : 'Generate description with AI'}
+        </button>
+      </div>
+      <textarea lang="ru" aria-label="Russian product description" rows={5} maxLength={4000}
+        placeholder="Write in Russian or generate one description for all volumes." value={text} onChange={e => edit(e.target.value)} />
+      <div className="description-status">
+        <span role="status">{busy ? 'Generating description…' : status}
+          {applied && ` · Automatically applied to ${count} ${count === 1 ? 'draft' : 'drafts'}`}</span>
+        <span>{text.length} / 4,000</span>
+      </div>
+      {failure && <p role="alert">{failure}</p>}
+      {validation?.errors.map(message => <p role="alert" key={message}>{message}</p>)}
+      {generated && (
+        <details>
+          <summary>{manual ? 'Previous generation sources' : 'Generation sources'} · {generated.model}</summary>
+          {generated.sources.map(source => (
+            <p key={source.id}>{source.id === 'master' ? 'Master catalog' :
+              [...new Set(source.origins.map(o => o.shop))].join(' / ') + ' · style only'}
+              {generated.usedSourceIds.includes(source.id) ? ' · Used' : ' · Available'}</p>
+          ))}
+          <p>Prompt v{generated.promptVersion} · {new Date(generated.generatedAt).toLocaleString('en-GB')}
+            {generated.usage && ` · ${generated.usage.totalTokens} tokens`}</p>
+        </details>
+      )}
+      {generated && [...generated.warnings, ...generated.missingInformation].map((message, i) => <p key={i}>{message}</p>)}
+    </section>
+  )
+}
+
+function DraftPreview({ result, description, back, close }) {
   const [index, setIndex] = useState(0)
   const [copyStatus, setCopyStatus] = useState('')
-  const draft = result.drafts[index]
+  const drafts = withDescription(result.drafts, description.text, description.validation?.valid)
+  const draft = drafts[index]
   const json = JSON.stringify(draft, null, 2)
+  useEffect(() => { setCopyStatus('') }, [json])
   async function copy() {
     try {
       await window.navigator.clipboard.writeText(json)
@@ -37,9 +153,10 @@ function DraftPreview({ result, back, close }) {
     <>
       <div className="catalog-heading">
         <p>{result.drafts.length} {result.drafts.length === 1 ? 'draft' : 'drafts'} · {draft.shop.name} template v{draft.templateVersion}</p>
-        <button onClick={back}>Change volumes</button>
+        <button disabled={description.busy} onClick={back}>Change volumes</button>
       </div>
       <Issues issues={result.issues} />
+      <DescriptionPanel state={description} count={drafts.length} />
       <div className="match-actions" aria-label="Draft volume" role="group">
         {result.drafts.map((d, i) => <button key={d.volumeMl} aria-pressed={i === index}
           onClick={() => { setIndex(i); setCopyStatus('') }}>{d.volumeMl} ml</button>)}
@@ -64,6 +181,10 @@ function DraftPreview({ result, back, close }) {
         <pre tabIndex={0}>{json}</pre>
         <div className="match-actions"><button onClick={copy}>Copy JSON</button><span role="status">{copyStatus}</span></div>
       </details>
+      <details>
+        <summary>Ozon JSON preview · Description only</summary>
+        <pre tabIndex={0}>{JSON.stringify(descriptionFragment(draft), null, 2)}</pre>
+      </details>
       <div className="catalog-heading">
         <button disabled>Publish to Ozon</button>
         <button onClick={close}>Close</button>
@@ -73,6 +194,7 @@ function DraftPreview({ result, back, close }) {
 }
 
 function Preparation({ item, shop, targets, canPrepare, close }) {
+  const description = useDescription(shop.id, item.perfumeId)
   const panel = useRef(null)
   const [selected, setSelected] = useState(item.eligible)
   const [result, setResult] = useState(null)
@@ -108,7 +230,7 @@ function Preparation({ item, shop, targets, canPrepare, close }) {
       <p>{shop.name} · {item.brandName}</p>
       <h2 id="prepare-title">{item.name}</h2>
       {result?.drafts.length > 0 ? (
-        <DraftPreview result={result} back={() => setResult(null)} close={close} />
+        <DraftPreview result={result} description={description} back={() => setResult(null)} close={close} />
       ) : <>
         <p>Select missing volumes for preparation only.</p>
         <fieldset disabled={pending} onChange={() => { setResult(null); setError('') }}>
