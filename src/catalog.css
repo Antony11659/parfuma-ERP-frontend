@@ -340,3 +340,14 @@ p.mapping-warning { margin-bottom: 12px; }
   .creation-list li { grid-template-columns: 60px minmax(0, 1fr) auto; gap: 10px; }
   .creation-list li > div:nth-child(3) { grid-column: 1 / -1; grid-row: 2; }
 }
+.preparation.draft-panel { width: min(760px, 94vw); }
+.draft-panel h3 { margin: 20px 0 10px; }
+.draft-panel .match-actions button { padding: 6px 10px; }
+.draft-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 1px; border: 1px solid var(--line); background: var(--line); border-radius: 10px; overflow: hidden; }
+.draft-fields div { background: #100e17; padding: 12px; }
+.draft-fields div:first-child { grid-column: 1 / -1; }
+.draft-fields dt { color: var(--muted); font-size: .8rem; margin-bottom: 4px; }
+.draft-issues { padding: 12px 16px; list-style: none; background: var(--highlight); border-radius: 10px; line-height: 1.6; font-size: .88rem; }
+.draft-issues strong, .draft-panel summary { color: var(--violet); }
+.draft-panel summary { cursor: pointer; padding: 10px 0; }
+.draft-panel pre { overflow: auto; max-height: 36vh; background: #100e17; padding: 12px; border-radius: 8px; }

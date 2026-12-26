@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { erpApi } from './auth'
 import { ImagePreview, ReadState, useCatalogRead } from './catalogState'
 
 const filters = { missing: 'Completely missing', partial: 'Missing volumes', unknown: 'Unknown coverage' }
@@ -11,40 +12,133 @@ function volumeLabel(item, volume) {
   return 'Missing'
 }
 
-function Preparation({ item, shop, targets, close }) {
+function Issues({ issues }) {
+  return issues.length > 0 && (
+    <ul className="draft-issues">
+      {issues.map(({ category, message }) => <li key={message}><strong>{category}</strong> · {message}</li>)}
+    </ul>
+  )
+}
+
+function DraftPreview({ result, back, close }) {
+  const [index, setIndex] = useState(0)
+  const [copyStatus, setCopyStatus] = useState('')
+  const draft = result.drafts[index]
+  const json = JSON.stringify(draft, null, 2)
+  async function copy() {
+    try {
+      await window.navigator.clipboard.writeText(json)
+      setCopyStatus('Copied')
+    } catch {
+      setCopyStatus('Select and copy the JSON manually.')
+    }
+  }
+  return (
+    <>
+      <div className="catalog-heading">
+        <p>{result.drafts.length} {result.drafts.length === 1 ? 'draft' : 'drafts'} · {draft.shop.name} template v{draft.templateVersion}</p>
+        <button onClick={back}>Change volumes</button>
+      </div>
+      <Issues issues={result.issues} />
+      <div className="match-actions" aria-label="Draft volume" role="group">
+        {result.drafts.map((d, i) => <button key={d.volumeMl} aria-pressed={i === index}
+          onClick={() => { setIndex(i); setCopyStatus('') }}>{d.volumeMl} ml</button>)}
+      </div>
+      <h3>Configured fields</h3>
+      <dl className="draft-fields">
+        {[
+          ['Product title', draft.title], ['Offer ID', draft.offerId],
+          ['Original brand', draft.perfume.originalBrand || 'Missing'], ['Ozon brand', draft.ozonBrand],
+          ['Product grouping', draft.grouping], ['Price', draft.price + ' ' + draft.currency],
+          ['Width × height × depth', [draft.width, draft.height, draft.depth].join(' × ') + ' ' + draft.dimensionUnit],
+          ['Weight', draft.weight + ' ' + draft.weightUnit], ['Shelf life', draft.shelfLifeDays + ' days'],
+          ['Customs', draft.customs.code + ' — ' + draft.customs.name], ['VAT', draft.vatPolicy],
+          ['Mandatory marking', draft.marking ? 'Yes' : 'No'], ['Barcode', draft.barcodePolicy + ' · Unconfirmed'],
+          ['Description', draft.description || 'Required'], ['Images', draft.images.length || 'Required'],
+        ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      </dl>
+      <h3>Publication blocked</h3>
+      <Issues issues={draft.validation.blockers} />
+      <details>
+        <summary>Draft JSON preview</summary>
+        <pre tabIndex={0}>{json}</pre>
+        <div className="match-actions"><button onClick={copy}>Copy JSON</button><span role="status">{copyStatus}</span></div>
+      </details>
+      <div className="catalog-heading">
+        <button disabled>Publish to Ozon</button>
+        <button onClick={close}>Close</button>
+      </div>
+    </>
+  )
+}
+
+function Preparation({ item, shop, targets, canPrepare, close }) {
   const panel = useRef(null)
   const [selected, setSelected] = useState(item.eligible)
+  const [result, setResult] = useState(null)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const request = useRef(null)
+  async function prepare() {
+    request.current = new AbortController()
+    setPending(true)
+    setError('')
+    setResult(null)
+    try {
+      const data = await erpApi.request(`/erp/marketplaces/shops/${shop.id}/drafts`, {
+        method: 'POST', body: { perfumeId: item.perfumeId, volumes: targets.filter(v => selected.includes(v)) },
+        signal: request.current.signal, timeoutMs: 60000,
+      })
+      setResult(data)
+      if (panel.current) panel.current.scrollTop = 0
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setPending(false)
+    }
+  }
   const allSelected = selected.length > 0 && selected.length === item.eligible.length
   useEffect(() => {
     const dialog = panel.current
     dialog.showModal()
-    return () => dialog.close()
+    return () => { request.current?.abort(); dialog.close() }
   }, [])
   return (
-    <dialog className="preparation" ref={panel} aria-labelledby="prepare-title" onCancel={close}>
+    <dialog className={result?.drafts.length ? 'preparation draft-panel' : 'preparation'} ref={panel} aria-labelledby="prepare-title" onCancel={close}>
       <p>{shop.name} · {item.brandName}</p>
       <h2 id="prepare-title">{item.name}</h2>
-      <p>Select missing volumes for preparation only.</p>
-      <fieldset>
-        <legend>Master variants</legend>
-        <label>
-          <input type="checkbox" checked={allSelected} disabled={!item.eligible.length}
-            ref={input => { if (input) input.indeterminate = selected.length > 0 && !allSelected }}
-            onChange={event => setSelected(event.target.checked ? item.eligible : [])} />
-          Select all
-        </label>
-        {targets.map(v => (
-          <label key={v}>
-            <input type="checkbox" disabled={!item.eligible.includes(v)} checked={selected.includes(v)}
-              onChange={event => setSelected(event.target.checked ? [...selected, v] : selected.filter(n => n !== v))} />
-            {v} ml <span>{volumeLabel(item, v)}</span>
+      {result?.drafts.length > 0 ? (
+        <DraftPreview result={result} back={() => setResult(null)} close={close} />
+      ) : <>
+        <p>Select missing volumes for preparation only.</p>
+        <fieldset disabled={pending} onChange={() => { setResult(null); setError('') }}>
+          <legend>Master variants</legend>
+          <label>
+            <input type="checkbox" checked={allSelected} disabled={!item.eligible.length}
+              ref={input => { if (input) input.indeterminate = selected.length > 0 && !allSelected }}
+              onChange={event => setSelected(event.target.checked ? item.eligible : [])} />
+            Select all
           </label>
-        ))}
-      </fieldset>
-      <div className="catalog-heading">
-        <p>{selected.length} selected · Preview only</p>
-        <button onClick={close}>Close</button>
-      </div>
+          {targets.map(v => (
+            <label key={v}>
+              <input type="checkbox" disabled={!item.eligible.includes(v)} checked={selected.includes(v)}
+                onChange={event => setSelected(event.target.checked ? [...selected, v] : selected.filter(n => n !== v))} />
+              {v} ml <span>{volumeLabel(item, v)}</span>
+            </label>
+          ))}
+        </fieldset>
+        {error && <p role="alert">{error}</p>}
+        {result && <Issues issues={result.issues} />}
+        {canPrepare ? (
+          <button className="primary" disabled={pending || !selected.length} onClick={prepare}>
+            {pending ? 'Checking listings…' : 'Prepare product cards'}
+          </button>
+        ) : <p>Draft preparation is available for Motive only.</p>}
+        <div className="catalog-heading">
+          <p>{selected.length} selected · Preview only</p>
+          <button onClick={close}>Close</button>
+        </div>
+      </>}
     </dialog>
   )
 }
@@ -94,7 +188,7 @@ function FragranceList({ data, shop, blocked }) {
           </li>
         ))}
       </ul>
-      {selected && !blocked && <Preparation key={selected.perfumeId} item={selected} shop={shop} targets={data.targetVolumes} close={() => setSelected(null)} />}
+      {selected && !blocked && <Preparation key={selected.perfumeId} item={selected} shop={shop} targets={data.targetVolumes} canPrepare={data.canPrepare} close={() => setSelected(null)} />}
     </>
   )
 }
