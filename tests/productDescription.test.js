@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { withDescription, descriptionFragment } from '../src/productDescription.js'
+import { withDescription, descriptionFragment, importPayload } from '../src/productDescription.js'
 
 const drafts = [1, 3, 5, 10, 20, 30, 50].map(volume => ({
   offerId: 'Fruits of the Musk ' + volume + 'ml',
@@ -28,4 +28,20 @@ test('invalid, pending or empty edits leave original drafts blocked without attr
     assert.equal(withDescription(drafts, text, valid), drafts)
     assert.deepEqual(descriptionFragment(drafts[0]).items[0].attributes, [])
   }
+})
+
+test('batch preview follows validated description edits and removes stale 4191 across all offers', () => {
+  const preview = { payload: { items: drafts.map(d => ({
+    offer_id: d.offerId, attributes: [...d.attributes, { id: 4191, values: [{ value: 'old' }] }],
+  })) } }
+  for (const [text, valid] of [['Аромат унисекс', true], ['Монталь', false], ['', false]]) {
+    const { items } = importPayload(preview, withDescription(drafts, text, valid))
+    assert.equal(items.length, 7)
+    for (const item of items) {
+      assert.equal(item.attributes[0].id, 8163)
+      assert.deepEqual(item.attributes.filter(a => a.id === 4191),
+        valid ? [{ complex_id: 0, id: 4191, values: [{ value: text }] }] : [])
+    }
+  }
+  assert.equal(importPayload(preview, drafts.slice(1)), null)
 })

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { withDescription, descriptionFragment } from './productDescription'
+import { withDescription, importPayload } from './productDescription'
 import { erpApi } from './auth'
 import { ImagePreview, ReadState, useCatalogRead } from './catalogState'
 
@@ -139,7 +139,11 @@ function DraftPreview({ result, description, back, close }) {
   const [copyStatus, setCopyStatus] = useState('')
   const drafts = withDescription(result.drafts, description.text, description.validation?.valid)
   const draft = drafts[index]
-  const json = JSON.stringify(draft, null, 2)
+  const preview = result.importPreview
+  const payload = importPayload(preview, drafts)
+  const json = JSON.stringify(payload, null, 2)
+  const issues = checks => checks.map(({ status, message }) => ({ category: status, message }))
+  const volumeChecks = preview?.volumes.find(v => v.volumeMl === draft.volumeMl)?.checks ?? []
   useEffect(() => { setCopyStatus('') }, [json])
   async function copy() {
     try {
@@ -157,10 +161,20 @@ function DraftPreview({ result, description, back, close }) {
       </div>
       <Issues issues={result.issues} />
       <DescriptionPanel state={description} count={drafts.length} />
+      <h3>Preparation incomplete · Publication blocked</h3>
+      {payload ? (
+        <>
+          <h4>Shared checks · {drafts.length} volumes</h4>
+          <Issues issues={issues(preview.shared)} />
+          <p>{draft.description ? 'Validated · Shared description included (4191).' : 'Missing · Valid description required (4191).'}</p>
+        </>
+      ) : <p>Import validation unavailable. Refresh and prepare again.</p>}
       <div className="match-actions" aria-label="Draft volume" role="group">
         {result.drafts.map((d, i) => <button key={d.volumeMl} aria-pressed={i === index}
           onClick={() => { setIndex(i); setCopyStatus('') }}>{d.volumeMl} ml</button>)}
       </div>
+      <h3>{draft.volumeMl} ml checks</h3>
+      <Issues issues={issues(volumeChecks)} />
       <h3>Configured fields</h3>
       <dl className="draft-fields">
         {[
@@ -174,17 +188,17 @@ function DraftPreview({ result, description, back, close }) {
           ['Description', draft.description || 'Required'], ['Images', draft.images.length || 'Required'],
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>
-      <h3>Publication blocked</h3>
-      <Issues issues={draft.validation.blockers} />
       <details>
-        <summary>Draft JSON preview</summary>
-        <pre tabIndex={0}>{json}</pre>
-        <div className="match-actions"><button onClick={copy}>Copy JSON</button><span role="status">{copyStatus}</span></div>
+        <summary>Internal draft JSON · {draft.volumeMl} ml</summary>
+        <pre tabIndex={0}>{JSON.stringify(draft, null, 2)}</pre>
       </details>
-      <details>
-        <summary>Ozon JSON preview · Description only</summary>
-        <pre tabIndex={0}>{JSON.stringify(descriptionFragment(draft), null, 2)}</pre>
-      </details>
+      {payload && (
+        <details>
+          <summary>Ozon import JSON · {payload.items.length} items · Incomplete</summary>
+          <div className="match-actions"><button onClick={copy}>Copy JSON</button><span role="status">{copyStatus}</span></div>
+          <pre tabIndex={0}>{json}</pre>
+        </details>
+      )}
       <div className="catalog-heading">
         <button disabled>Publish to Ozon</button>
         <button onClick={close}>Close</button>

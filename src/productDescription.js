@@ -23,3 +23,19 @@ export function descriptionFragment(draft) {
     }],
   }
 }
+
+// Reuse the server's item allowlist. Only validated description text can change locally.
+export function importPayload(preview, drafts) {
+  if (!preview || preview.payload.items.length !== drafts.length) return null
+  const byOffer = new Map(drafts.map(draft => [draft.offerId, draft]))
+  if (preview.payload.items.some(item => !byOffer.has(item.offer_id))) return null
+  return {
+    items: preview.payload.items.map(item => ({
+      ...item,
+      attributes: [
+        ...item.attributes.filter(a => a.id !== 4191),
+        ...descriptionFragment(byOffer.get(item.offer_id)).items[0].attributes,
+      ],
+    })),
+  }
+}
