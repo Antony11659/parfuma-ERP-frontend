@@ -4,7 +4,7 @@ import { erpApi } from './auth'
 import PerfumeEditor, { BrandEditor, BrandSelector } from './PerfumeEditor'
 import PerfumeDeleteDialog from './PerfumeDeleteDialog'
 import PerfumeArchiveDialog from './PerfumeArchiveDialog'
-import { ReadState, Table, useCatalogRead } from './catalogState'
+import { ImagePreview, ReadState, Table, useCatalogRead } from './catalogState'
 import { SkuDialog } from './SkuEditor'
 import './catalog.css'
 
@@ -18,14 +18,6 @@ const dateTime = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle:
 
 function genderLabel(gender) {
   return genders[gender] ?? gender ?? '—'
-}
-
-function ImagePreview({ url, alt, className }) {
-  const [failedUrl, setFailedUrl] = useState(null)
-  return url && failedUrl !== url && /^https?:\/\//i.test(url)
-    ? <img className={className} src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer"
-        onError={() => setFailedUrl(url)} />
-    : <span className={`${className} missing-thumb`} role="img" aria-label="Image unavailable">—</span>
 }
 
 function PerfumeStatus({ perfume }) {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { erpApi } from './auth'
 import { ReadState, useCatalogRead } from './catalogState'
 import { MappingVolume, PerfumePicker } from './SkuEditor'
+import ProductCreation from './ProductCreation'
 import PerfumeEditor from './PerfumeEditor'
 
 const shopPath = '/erp/marketplaces/shops'
@@ -446,6 +447,7 @@ export default function MarketplaceMatching({ matching, creation, shopId }) {
       {model.error && <div className="catalog-error"><p role="alert">{model.error}</p><button onClick={model.refresh}>Retry</button></div>}
       {matching || creation ? (
         <>
+          {creation && <a className="catalog-link" href="#marketplaces">← Back to Marketplace Overview</a>}
           <header className="catalog-heading"><h1>{creation ? 'Product creation' : 'SKU matching'}</h1></header>
           {shops.length > 0 && (
             <nav className="match-shop-picker match-actions" aria-label="Marketplace shop">
@@ -453,7 +455,8 @@ export default function MarketplaceMatching({ matching, creation, shopId }) {
                 aria-current={item.id === shop.id ? 'page' : undefined}>{item.name}</a>)}
             </nav>
           )}
-          {creation && shop && <p>Selected shop · {shop.name}</p>}
+          {creation && shop && <ProductCreation key={shop.id + shop.state + shop.lastSync} shop={shop} busy={model.busy}
+            refresh={() => model.sync(shop.id)} />}
           {matching && shop && <MatchingWorkspace key={shop.id} shop={shop} refresh={() => model.sync(shop.id)} refreshing={model.busy} />}
           {model.shops && !shops.length && <p>No Ozon shops are configured.</p>}
         </>

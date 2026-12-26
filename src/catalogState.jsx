@@ -45,3 +45,11 @@ export function Table({ label, headings, className = '', children }) {
     </div>
   )
 }
+
+export function ImagePreview({ url, alt, className }) {
+  const [failedUrl, setFailedUrl] = useState(null)
+  return url && failedUrl !== url && /^https?:\/\//i.test(url)
+    ? <img className={className} src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer"
+        onError={() => setFailedUrl(url)} />
+    : <span className={`${className} missing-thumb`} role="img" aria-label="Image unavailable">—</span>
+}
