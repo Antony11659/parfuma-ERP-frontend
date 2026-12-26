@@ -59,7 +59,7 @@ function SignIn({ onPreview }) {
 }
 
 function AuthenticatedApp() {
-  const { status, email, message, retry } = useStaffSession()
+  const { status, email, accountId, displayName, message, retry } = useStaffSession()
   const [signingOut, setSigningOut] = useState(false)
   const [error, setError] = useState('')
 
@@ -81,7 +81,7 @@ function AuthenticatedApp() {
 
   const action = <button onClick={signOut} disabled={signingOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
   if (status === 'staff') {
-    return <Dashboard brand={<Brand />} email={email} action={action} error={error} />
+    return <Dashboard brand={<Brand />} email={email} accountId={accountId} displayName={displayName} action={action} error={error} />
   }
 
   const title = {

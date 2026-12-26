@@ -88,14 +88,15 @@ function NavigationGroup({ item, activeHref }) {
   )
 }
 
-export default function Dashboard({ brand, email, action, error, preview }) {
+export default function Dashboard({ brand, email, accountId, displayName, action, error, preview }) {
   const hash = useSyncExternalStore(subscribeToHash, getHash)
   const [path, query = ''] = hash.split('?')
   const detail = /^#perfumes\/([1-9][0-9]{0,18})(?:\/([a-z-]+))?(\/edit)?$/.exec(path)
   const detailsTab = detail && (detail[2] || 'general')
   const isCatalog = path === '#perfumes' || (detail && (Object.hasOwn(perfumeTabs, detailsTab) || ['variants', 'skus'].includes(detailsTab)))
   const isMatching = path === '#marketplaces/matching'
-  const isMarketplace = path === '#marketplaces' || isMatching
+  const isCreation = path === '#marketplaces/creation'
+  const isMarketplace = isCreation || path === '#marketplaces' || isMatching
   const isWebsiteOrders = path === '#orders/website'
   const active = pages.find(item => item.href === (isCatalog ? '#perfumes' : isWebsiteOrders ? '#orders' : path)) ?? pages[0]
 
@@ -113,8 +114,8 @@ export default function Dashboard({ brand, email, action, error, preview }) {
       </aside>
       <div className="content">
         <header className="topbar">
-          <span>{preview ? 'Local preview' : 'Staff workspace'}</span>
-          <div className="actions">{email && <span className="account">{email}</span>}{action}</div>
+          <span>La De Parfum</span>
+          {preview ? action : <span>{path.startsWith('#marketplaces') ? 'Marketplaces / ' : ''}{active.label}</span>}
         </header>
         {active.href === '#overview' ? <main id="overview" className="overview">
           {error && <p role="alert">{error}</p>}
@@ -142,10 +143,23 @@ export default function Dashboard({ brand, email, action, error, preview }) {
               </div>
             </>}
           </main>
+        ) : path === '#settings' && !preview ? (
+          <main className="overview">
+            <h1>Settings</h1>
+            <section className="account catalog-controls">
+              <h2>Account</h2>
+              {typeof displayName === 'string' && displayName && <p>{displayName}</p>}
+              <p>Email · {email || 'Unavailable'}</p>
+              <p>Access · ERP staff</p>
+              <p>Account ID · {accountId}</p>
+              {error && <p role="alert">{error}</p>}
+              {action}
+            </section>
+          </main>
         ) : isMarketplace && !preview ? (
           <main className={isMatching ? 'overview catalog-workspace' : 'overview'}>
             {error && <p role="alert">{error}</p>}
-            <MarketplaceMatching matching={isMatching} shopId={new URLSearchParams(query).get('shop')} />
+            <MarketplaceMatching creation={isCreation} matching={isMatching} shopId={new URLSearchParams(query).get('shop')} />
           </main>
         ) : isCatalog && !preview ? (
           <main className="overview catalog-workspace">

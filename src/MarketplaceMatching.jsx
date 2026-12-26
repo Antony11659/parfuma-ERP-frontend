@@ -50,7 +50,17 @@ function useShopStatus() {
     setError('')
     try {
       const data = await erpApi.request(path, options)
-      if (current === version.current) setShops(data)
+      if (current === version.current) {
+        // The queue acknowledgement contains status only. Keep the catalog
+        // total and unaffected shops visible until the next status poll.
+        setShops(previous => data.map(shop => {
+          if (shop.coverage || !options) return shop
+          const prior = previous?.find(item => item.id === shop.id)?.coverage
+          if (!prior) return shop
+          const coverage = shop.state === 'ready' ? prior : { total: prior.total, unknown: prior.total }
+          return { ...shop, coverage }
+        }))
+      }
     } catch (failure) {
       if (current === version.current) {
         setError(failure.message)
@@ -79,24 +89,47 @@ function ShopMetrics({ shop }) {
           ['Mapping conflicts', metrics?.conflicts], ['Ignored', metrics?.ignored], ['Completion', metrics ? `${metrics.completion}%` : undefined]]
           .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{typeof value === 'number' ? formatNumber(value) : value ?? '—'}</dd></div>)}
       </dl>
-      <p>Last successful sync {shop.lastSync ? new Date(shop.lastSync).toLocaleString() : '—'}</p>
+      <p>Last successful sync {shop.lastSync ? new Date(shop.lastSync).toLocaleString('en-GB', { timeZoneName: 'short' }) : '—'}</p>
     </>
   )
 }
 
+function FragranceMetrics({ coverage }) {
+  const { total, listed, missing, unknown, unresolvedSkus } = coverage ?? {}
+  const percent = total && listed != null ? listed / total * 100 : null
+  return (
+    <div className="fragrance-summary">
+      <dl>
+        {[['Listed', listed], ['Confirmed missing', missing], ['Unknown', unknown],
+          ['Coverage', percent == null ? null : `${percent.toFixed(1)}%`]].map(([label, value]) => (
+          <div key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></div>
+        ))}
+      </dl>
+      <div className="fragrance-track"><span style={{ width: `${percent ?? 0}%` }} /></div>
+      {unresolvedSkus > 0 && <p>{formatNumber(unresolvedSkus)} unresolved {unresolvedSkus === 1 ? 'SKU' : 'SKUs'} · Coverage is a minimum.</p>}
+    </div>
+  )
+}
+
 function MarketplaceOverview({ model }) {
+  const shops = model.shops?.filter(shop => shop.state !== 'unsupported')
+  const total = shops?.[0]?.coverage?.total
   return (
     <>
       <header className="catalog-heading">
-        <h1>Marketplace overview</h1>
+        <div><h1>Marketplace overview</h1>
+          <p><strong>{total == null ? '—' : formatNumber(total)}</strong> active fragrances in the master catalog</p>
+        </div>
         <button className="primary" disabled={model.busy || model.refreshing || !model.shops?.some(shop => shop.state !== 'unsupported')}
           onClick={() => model.sync()}>Synchronize all shops</button>
       </header>
-      <p className="catalog-note">Counts cover primary SKUs from non-archived Ozon products, including products without stock. Conflicts include mappings under another shop and inactive, archived, or ambiguous mappings.</p>
+      <p className="catalog-note">Each fragrance counts once across all volumes. Out-of-stock listings count. Archived, removed and ignored products are excluded. Unknown means synchronization or SKU mapping is incomplete.</p>
       <div className="shop-overview">
-        {model.shops?.map(shop => (
+        {shops?.map(shop => (
           <section key={shop.id} className="shop-card">
-            <h2>{shop.name}</h2><p>{shop.marketplace}{shop.is_active ? '' : ' · Inactive shop'}</p>
+            <h2><a href={`#marketplaces/creation?shop=${shop.id}`} aria-label={`Product creation for ${shop.name}`}>{shop.name} ↗</a></h2>
+            {!shop.is_active && <p>Inactive shop</p>}
+            <FragranceMetrics coverage={shop.coverage} />
             <ShopMetrics shop={shop} />
             <div className="editor-actions">
               <button type="button" disabled={model.busy || ['syncing', 'unsupported'].includes(shop.state)} onClick={() => model.sync(shop.id)}>Refresh</button>
@@ -105,7 +138,7 @@ function MarketplaceOverview({ model }) {
           </section>
         ))}
       </div>
-      {model.shops?.length === 0 && <p>No marketplace shops are configured.</p>}
+      {shops?.length === 0 && <p>No marketplace shops are configured.</p>}
     </>
   )
 }
@@ -403,7 +436,7 @@ function MatchingWorkspace({ shop, refresh, refreshing }) {
   )
 }
 
-export default function MarketplaceMatching({ matching, shopId }) {
+export default function MarketplaceMatching({ matching, creation, shopId }) {
   const model = useShopStatus()
   const shops = model.shops?.filter(item => item.state !== 'unsupported') ?? []
   const shop = shops.find(item => item.id === shopId) ?? shops[0]
@@ -411,16 +444,17 @@ export default function MarketplaceMatching({ matching, shopId }) {
     <>
       {!model.shops && !model.error && <p role="status">Loading marketplace shops…</p>}
       {model.error && <div className="catalog-error"><p role="alert">{model.error}</p><button onClick={model.refresh}>Retry</button></div>}
-      {matching ? (
+      {matching || creation ? (
         <>
-          <header className="catalog-heading"><h1>SKU matching</h1></header>
+          <header className="catalog-heading"><h1>{creation ? 'Product creation' : 'SKU matching'}</h1></header>
           {shops.length > 0 && (
             <nav className="match-shop-picker match-actions" aria-label="Marketplace shop">
-              {shops.map(item => <a className="catalog-link" key={item.id} href={`#marketplaces/matching?shop=${item.id}`}
+              {shops.map(item => <a className="catalog-link" key={item.id} href={`#marketplaces/${creation ? 'creation' : 'matching'}?shop=${item.id}`}
                 aria-current={item.id === shop.id ? 'page' : undefined}>{item.name}</a>)}
             </nav>
           )}
-          {shop && <MatchingWorkspace key={shop.id} shop={shop} refresh={() => model.sync(shop.id)} refreshing={model.busy} />}
+          {creation && shop && <p>Selected shop · {shop.name}</p>}
+          {matching && shop && <MatchingWorkspace key={shop.id} shop={shop} refresh={() => model.sync(shop.id)} refreshing={model.busy} />}
           {model.shops && !shops.length && <p>No Ozon shops are configured.</p>}
         </>
       ) : <MarketplaceOverview model={model} />}

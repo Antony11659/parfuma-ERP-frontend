@@ -89,15 +89,15 @@ button:disabled { opacity: .65; cursor: default; }
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-  min-height: 76px;
-  padding: 12px clamp(18px, 4vw, 48px);
+  min-height: 46px;
+  padding: 6px clamp(18px, 4vw, 48px);
   border-bottom: 1px solid var(--line);
   color: var(--muted);
   font-size: .88rem;
 }
 .actions { display: flex; gap: .8rem; flex-wrap: wrap; align-items: center; min-width: 0; }
 .account { overflow-wrap: anywhere; }
-.overview { max-width: 1240px; margin: 0 auto; padding: clamp(24px, 5vw, 56px) clamp(18px, 4vw, 48px); }
+.overview { max-width: 1240px; margin: 0 auto; padding: clamp(16px, 2vw, 26px) clamp(18px, 4vw, 48px); }
 .overview > [role="alert"] { margin-bottom: 16px; }
 .overview-title { margin-bottom: 36px; }
 h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.08; letter-spacing: -.055em; margin-bottom: 10px; }
@@ -184,3 +184,5 @@ progress { width: 100%; display: block; height: 10px; margin-top: 20px; accent-c
   .order-browser:not(.showing-detail) .order-detail, .showing-detail .order-list { display: none; }
   .list-back { display: inline-block; margin-bottom: 16px; }
 }
+.topbar > span:first-child { font: 1rem Georgia, serif; text-transform: uppercase; letter-spacing: .18em; color: #eee3d7; }
+.account.catalog-controls { display: grid; gap: 12px; justify-items: start; max-width: 580px; margin-top: 20px; }

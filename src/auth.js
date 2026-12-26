@@ -52,7 +52,7 @@ export function useStaffSession() {
           throw new ErpApiError('response', 'The ERP backend returned an unexpected account response.')
         }
         if (!controller.signal.aborted) {
-          setVerification({ token, attempt, status: 'staff', email: staff.email })
+          setVerification({ token, attempt, status: 'staff', email: staff.email, id: staff.id })
         }
       } catch (error) {
         if (controller.signal.aborted) return
@@ -77,6 +77,8 @@ export function useStaffSession() {
   return {
     status: session === undefined || (token && !current) ? 'loading' : current?.status ?? 'signedOut',
     email: current?.email,
+    accountId: current?.id,
+    displayName: session?.user?.user_metadata?.full_name || session?.user?.user_metadata?.name,
     message: current?.message,
     retry: () => setAttempt(value => value + 1),
   }
