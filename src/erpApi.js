@@ -89,6 +89,8 @@ export function createErpApi({ baseUrl, getSession, allowLocalHttp = false, fetc
           throw new ErpApiError('duplicate', 'This name already exists in the selected catalog scope.')
         case 'ERP_CATALOG_DEPENDENCY':
           throw new ErpApiError('dependency', 'Existing orders or marketplace mappings prevent this identity change. Other fields can still be edited.')
+        case 'ERP_IMAGE_BUSY':
+          throw new ErpApiError('conflict', 'Image preparation is already in progress. Retry shortly.')
         case 'ERP_INVALID_VOLUMES':
           throw new ErpApiError('validation', 'Select distinct volumes from the registered list.')
         case 'ERP_INVALID_VARIANT_VOLUME':

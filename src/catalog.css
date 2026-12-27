@@ -360,3 +360,18 @@ p.mapping-warning { margin-bottom: 12px; }
 .description-status [role="status"] { color: var(--violet); }
 .shared-description p { font-size: .86rem; margin-top: 6px; }
 .shared-description [role="alert"] { color: #ffbfad; }
+
+.proof-source { display: flex; align-items: center; gap: 14px; font-size: .9rem; }
+.proof-source img { width: 54px; aspect-ratio: 3/4; object-fit: contain; border-radius: 6px; }
+.proof-source progress { max-width: 100%; accent-color: var(--violet); }
+.proof-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 16px 0; }
+.proof-grid > div { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px; border: 1px solid var(--line); background: #100e17; border-radius: 12px; }
+.proof-grid span, .proof-source p { color: var(--muted); font-size: .8rem; }
+.proof-grid button { margin-top: auto; padding: 7px 4px; font-size: .8rem; }
+.proof-grid .proof-thumb { padding: 0; overflow: hidden; cursor: zoom-in; }
+.proof-thumb img { display: block; width: 100%; }
+.preparation.proof-view { width: min(990px, 96vw); padding: 14px; }
+.proof-view .catalog-heading { margin: 0 0 10px; }
+.proof-scroll { overflow: auto; max-height: 65dvh; margin-top: 12px; }
+.proof-scroll img { display: block; margin: auto; max-height: 65dvh; max-width: 100%; }
+.proof-scroll img.actual { max-width: none; max-height: none; }

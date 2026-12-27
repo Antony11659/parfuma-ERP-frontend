@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import ProductInfographics, { useInfographics } from './ProductInfographics'
 import { withDescription, importPayload } from './productDescription'
 import { erpApi } from './auth'
 import { ImagePreview, ReadState, useCatalogRead } from './catalogState'
@@ -134,10 +135,11 @@ function DescriptionPanel({ state, count }) {
   )
 }
 
-function DraftPreview({ result, description, back, close }) {
+function DraftPreview({ source, result, description, back, close }) {
   const [index, setIndex] = useState(0)
   const [copyStatus, setCopyStatus] = useState('')
-  const drafts = withDescription(result.drafts, description.text, description.validation?.valid)
+  const images = useInfographics(result.drafts)
+  const drafts = withDescription(result.drafts, description.text, description.validation?.valid).map(images.attach)
   const draft = drafts[index]
   const preview = result.importPreview
   const payload = importPayload(preview, drafts)
@@ -161,6 +163,7 @@ function DraftPreview({ result, description, back, close }) {
       </div>
       <Issues issues={result.issues} />
       <DescriptionPanel state={description} count={drafts.length} />
+      <ProductInfographics drafts={drafts} state={images} source={source} />
       <h3>Preparation incomplete · Publication blocked</h3>
       {payload ? (
         <>
@@ -185,7 +188,7 @@ function DraftPreview({ result, description, back, close }) {
           ['Weight', draft.weight + ' ' + draft.weightUnit], ['Shelf life', draft.shelfLifeDays + ' days'],
           ['Customs', draft.customs.code + ' — ' + draft.customs.name], ['VAT', draft.vatPolicy],
           ['Mandatory marking', draft.marking ? 'Yes' : 'No'], ['Barcode', draft.barcodePolicy + ' · Unconfirmed'],
-          ['Description', draft.description || 'Required'], ['Images', draft.images.length || 'Required'],
+          ['Description', draft.description || 'Required'], ['Images', draft.validation.imageStatus + (draft.previewGallery ? ' · ' + draft.previewGallery.length + ' attached' : '')],
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>
       <details>
@@ -244,7 +247,7 @@ function Preparation({ item, shop, targets, canPrepare, close }) {
       <p>{shop.name} · {item.brandName}</p>
       <h2 id="prepare-title">{item.name}</h2>
       {result?.drafts.length > 0 ? (
-        <DraftPreview result={result} description={description} back={() => setResult(null)} close={close} />
+        <DraftPreview source={item.imageUrl} result={result} description={description} back={() => setResult(null)} close={close} />
       ) : <>
         <p>Select missing volumes for preparation only.</p>
         <fieldset disabled={pending} onChange={() => { setResult(null); setError('') }}>
@@ -360,7 +363,7 @@ export default function ProductCreation({ shop, refresh, busy }) {
       {!available && <p role="status">{syncing ? 'Checking Ozon listings…' : (shop.message || 'Coverage unavailable.') + ' Refresh to verify listings.'}</p>}
       {ready && <ReadState read={read} loading="Loading fragrance coverage…" />}
       {available && stale && <p className="catalog-error" role="alert">Sync is over 24 hours old or undated. Refresh before preparing volumes.</p>}
-      {available && data && <FragranceList key={stamp} data={data} shop={shop} blocked={stale || busy} />}
+      {available && data && <FragranceList key={shop.id + stamp} data={data} shop={shop} blocked={stale || busy} />}
     </section>
   )
 }
