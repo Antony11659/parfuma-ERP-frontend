@@ -192,3 +192,16 @@ test('image publication only sends the explicit approval header when confirmed',
   assert.equal(calls[1].headers.Authorization, 'Bearer fixture')
   assert.equal(calls[1].body, undefined)
 })
+
+test('pilot errors preserve the server decision without retrying a submission', async () => {
+  for (const status of [403, 409, 503]) {
+    let calls = 0
+    const client = api(async () => {
+      calls++
+      return Response.json({ code: 'ERP_PILOT_BLOCKED', message: 'Review missing or consumed.' }, { status })
+    })
+    await assert.rejects(client.request('/erp/marketplaces/shops/fixture/publication/submit',
+      { method: 'POST', body: {} }), /Review missing or consumed/)
+    assert.equal(calls, 1)
+  }
+})

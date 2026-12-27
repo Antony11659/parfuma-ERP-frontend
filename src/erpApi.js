@@ -68,6 +68,11 @@ export function createErpApi({ baseUrl, getSession, allowLocalHttp = false, fetc
     if (response.status === 401) {
       throw new ErpApiError('session', 'Your session could not be verified. Sign out and sign in again.')
     }
+    if (!response.ok && url.pathname.includes('/publication/')) {
+      const problem = await response.clone().json().catch(() => null)
+      if (['ERP_PILOT_BLOCKED', 'ERP_PUBLICATION'].includes(problem?.code) && typeof problem.message === 'string')
+        throw new ErpApiError(problem.code, problem.message)
+    }
     if (response.status === 403) throw new ErpApiError('forbidden', 'ERP staff access is required.')
     if (!response.ok && /^\/erp\/marketplaces\/shops\/[^/]+\/descriptions\/(generate|validate)$/.test(url.pathname)) {
       const payload = await response.clone().json().catch(() => null)

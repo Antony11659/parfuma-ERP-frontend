@@ -1,3 +1,4 @@
+import ProductPublication, { PublicationStatus } from './ProductPublication'
 import { useEffect, useRef, useState } from 'react'
 import ProductInfographics, { useInfographics } from './ProductInfographics'
 import { withDescription, importPayload } from './productDescription'
@@ -164,7 +165,8 @@ function DraftPreview({ source, result, description, back, close }) {
       <Issues issues={result.issues} />
       <DescriptionPanel state={description} count={drafts.length} />
       <ProductInfographics drafts={drafts} state={images} source={source} />
-      <h3>Preparation incomplete · Publication blocked</h3>
+      <ProductPublication drafts={drafts} images={images} description={description} />
+      <h3>Initial draft checks · Before image staging</h3>
       {payload ? (
         <>
           <h4>Shared checks · {drafts.length} volumes</h4>
@@ -187,7 +189,7 @@ function DraftPreview({ source, result, description, back, close }) {
           ['Width × height × depth', [draft.width, draft.height, draft.depth].join(' × ') + ' ' + draft.dimensionUnit],
           ['Weight', draft.weight + ' ' + draft.weightUnit], ['Shelf life', draft.shelfLifeDays + ' days'],
           ['Customs', draft.customs.code + ' — ' + draft.customs.name], ['VAT', draft.vatPolicy],
-          ['Mandatory marking', draft.marking ? 'Yes' : 'No'], ['Barcode', draft.barcodePolicy + ' · Unconfirmed'],
+          ['Mandatory marking', draft.marking ? 'Yes' : 'No'], ['Barcode', draft.barcodePolicy + ' · After import if needed'],
           ['Description', draft.description || 'Required'], ['Images', draft.validation.imageStatus + (draft.previewGallery ? ' · ' + draft.previewGallery.length + ' attached' : '')],
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>
@@ -197,13 +199,12 @@ function DraftPreview({ source, result, description, back, close }) {
       </details>
       {payload && (
         <details>
-          <summary>Ozon import JSON · {payload.items.length} items · Incomplete</summary>
+          <summary>Initial draft JSON · {payload.items.length} items · Before staging</summary>
           <div className="match-actions"><button onClick={copy}>Copy JSON</button><span role="status">{copyStatus}</span></div>
           <pre tabIndex={0}>{json}</pre>
         </details>
       )}
       <div className="catalog-heading">
-        <button disabled>Publish to Ozon</button>
         <button onClick={close}>Close</button>
       </div>
     </>
@@ -354,6 +355,7 @@ export default function ProductCreation({ shop, refresh, busy }) {
         </div>
         <button className="primary" disabled={busy || syncing} onClick={refresh}>{syncing ? 'Synchronizing…' : 'Refresh'}</button>
       </div>
+      <PublicationStatus shopId={shop.id} />
       <dl className="creation-stats">
         {[['Listed', coverage?.listed], ['Confirmed missing', coverage?.missing], ['Unknown', coverage?.unknown],
           ['Potential new cards', data?.potentialCards]].map(([label, count]) => (
