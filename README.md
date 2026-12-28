@@ -85,3 +85,12 @@ Swagger documents the staff-gated `/erp` operations at `/documentation`. Stage 3
 npm run build
 npm run preview
 ```
+
+## Motive product creation · Stage 7.1
+
+The existing React publication panel covers the 10 ml pilot. The separately reviewed 5 ml pilot uses the backend contract below. The owner must use the original job for recovery. Never resubmit a completed or uncertain import.
+
+- The 5 ml status endpoint is `GET /erp/marketplaces/shops/:shopId/publication/5ml`. The same path accepts the suffixes `/preflight`, `/prepare`, `/submit` and `/recover` for staff POST requests.
+- Use internal volume 5 and the reviewed Russian description. The backend sets Ozon volume 5.1. The preflight response exposes `documentation.gtin`, `registration`, `raspivCertificateId`, `sourceSku`, `sourceAssociation` and `certificateId` within the documentation object.
+- The source approval belongs to Raspiv. Only the Motive certificate can be bound to the new Motive SKU. Record the GTIN in marking evidence and the exact registration in disclosure evidence. Preparation also requires explicit owner confirmation of declaration scope and compliance.
+- Keep the payload and ordered gallery checksums bound to the review. The one-time ticket and exact confirmation are required for submission. A valid preflight alone does not authorize submission.
