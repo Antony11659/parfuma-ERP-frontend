@@ -1,184 +1,316 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { erpApi } from './auth'
 import { ReadState, useCatalogRead } from './catalogState'
 
+export const gtinPendingMessage = 'GTIN pending — manual assignment required'
+const markingEvidence = identity => identity.gtin ?? (identity.markingExempt ? '1 ml sample exemption' : gtinPendingMessage)
+
 const path = shopId => '/erp/marketplaces/shops/' + shopId + '/publication'
+const post = (url, body) => erpApi.request(url, { method: 'POST', body, timeoutMs: 540000 })
 
-function Fields({ entries }) {
-  return <dl className="draft-fields">{Object.entries(entries).map(([label, value]) =>
-    <div key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></div>)}</dl>
+function jobStatus(job) {
+  if (job.state === 'completed') return 'Completed'
+  if (job.rejected) return 'Rejected'
+  if (job.state === 'preflight_failed') return 'Not submitted'
+  if (job.state === 'submission_uncertain') return 'Submission uncertain'
+  if (['failed', 'mapping_pending'].includes(job.state) || job.bindingError) return 'Review required'
+  if (job.state === 'cleanup_pending') return 'Cleanup pending'
+  if (job.state === 'product_created' || job.state === 'gtin_pending') return 'Product created'
+  return 'Processing'
 }
 
-export function PublicationStatus({ shopId, showEmpty = false }) {
-  const read = useCatalogRead(path(shopId))
-  const [busy, setBusy] = useState(false)
+function Job({ job }) {
+  const fields = {
+    Task: job.taskId, 'Task status': job.taskStatus,
+    'Retry after': job.retryAt ? new Date(job.retryAt).toLocaleString('en-GB') : undefined,
+    Product: job.productId, SKU: job.sku,
+    GTIN: job.identity?.gtinPending && !job.manualGtinVerified ? gtinPendingMessage
+      : job.gtin ? job.gtin + ' · verified' : job.identity?.markingExempt ? 'Exempt sample' : job.gtinAttempted ? 'Awaiting readback' : job.identity ? 'Pending' : '—',
+    Barcode: job.barcodes?.join(', ') || job.barcode, Declaration: job.bindingStatus || (job.identity ? 'Pending' : '—'),
+    Coverage: job.coverage, Gallery: job.gallery, Moderation: job.moderation, 'ERP mapping': job.mapping, Cleanup: job.cleanup,
+  }
+  return <>
+    <strong>{job.offerId}</strong>
+    <dl className="draft-fields">{Object.entries(fields).map(([label, value]) =>
+      <div key={label}><dt>{label}</dt><dd>{value ?? '—'}</dd></div>)}</dl>
+    {job.errors.map(message => <p role={jobStatus(job) === 'Processing' ? 'status' : 'alert'} key={message}>{message}</p>)}
+    {job.unconfirmedProductId && <p>Unconfirmed product · {job.unconfirmedProductId}</p>}
+  </>
+}
+
+const volumes = [1, 3, 5, 10, 20, 30, 50]
+const pageSize = 8
+const missingGtin = job => job.identity?.gtinPending && !job.manualGtinVerified
+const created = job => job.created || job.identityVerified || job.state === 'completed'
+
+function VolumeIndicator({ volume, job }) {
+  const review = job && ['Review required', 'Rejected', 'Submission uncertain', 'Not submitted'].includes(jobStatus(job))
+  const state = !job ? 'empty' : review ? 'review' : job.state === 'completed' ? 'verified'
+    : created(job) ? 'created' : 'processing'
+  const label = volume + ' ml · ' + (job ? jobStatus(job) : 'No publication job')
+  return <span className="volume-indicator" data-state={state} title={label} aria-label={label} role="img">
+    {volume}<b aria-hidden="true">{{ verified: '✓', review: '!', created: '●', processing: '◌', empty: '–' }[state]}</b>
+  </span>
+}
+
+export function PublicationStatus({ shopId, refresh }) {
+  const read = useCatalogRead(path(shopId), true)
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('All')
+  const [page, setPage] = useState(0)
+  const [resuming, setResuming] = useState([])
   const [error, setError] = useState('')
-  const job = read.data?.job
-  async function recover() {
-    setBusy(true)
+  async function recover({ perfumeId, volume, offerId, jobId, mapping }) {
+    setResuming(ids => [...ids, jobId])
     setError('')
     try {
-      await erpApi.request(path(shopId) + '/recover', {
-        method: 'POST', timeoutMs: 360000, body: { perfumeId: '27', volume: 10, jobId: job.jobId },
-      })
+      const { job } = await post(path(shopId) + '/recover', { perfumeId, volume, offerId, jobId })
+      if (job.mapping === 'verified' && mapping !== 'verified') refresh()
     } catch (failure) { setError(failure.message) }
-    finally { setBusy(false); read.retry() }
+    finally { setResuming(ids => ids.filter(id => id !== jobId)); read.retry() }
   }
-  if (!job) return read.data && showEmpty ? <p>No publication job for this staff account</p>
-    : <ReadState read={read} loading="Checking publication status…" />
-  return (
-    <section className="shared-description">
-      <div className="catalog-heading"><h3>{job.offerId} · {job.state.replaceAll('_', ' ')}</h3>
-        <button disabled={busy} onClick={read.retry}>Refresh status</button></div>
-      <Fields entries={{ Job: job.jobId, Task: job.taskId, Product: job.productId, SKU: job.sku,
-        Barcode: job.barcodes?.join(', ') || job.barcode, Moderation: job.moderation, Validation: job.validation,
-        Gallery: job.gallery, Cleanup: job.cleanup, 'Unconfirmed match': job.unconfirmedProductId }} />
-      {job.canResume && !['completed', 'failed', 'preflight_failed'].includes(job.state) &&
-        <div className="match-actions">
-          <button disabled={busy} onClick={recover}>{busy ? 'Checking…' : 'Resume existing job'}</button>
-          <span>May generate a missing barcode or clean verified images. Never repeats the import.</span>
-        </div>}
-      {error && <p role="alert">{error}</p>}
-      {job.errors.map(message => <p role="alert" key={message}>{message}</p>)}
-    </section>
-  )
-}
-
-const statement = 'Create exactly one product in Motive Parfuma: Fruits of the Musk 10 ml for 6,888 RUB.'
-const requirements = [
-  ['vat', 'VAT', 'Not subject · “0”', 'Tax treatment for this sale'],
-  ['shelfLife', 'Shelf life', '1,800 days', 'Basis for the declared shelf life'],
-  ['customs', 'Customs', '3303001000 · Духи.', 'Classification for this product'],
-  ['marking', 'Mandatory marking', null, 'Registered GTIN · Data Matrix codes requested at order time, outside card creation'],
-  ['disclosures', 'Product disclosures', 'Russian description · 4191', 'Required product and marketplace disclosures'],
-  ['imageRights', 'Image rights', 'Four approved images', 'Usage rights, printed quantities and visible branding'],
-]
-
-function Review({ draft, images, description }) {
-  const [result, setResult] = useState(null)
-  const [busy, setBusy] = useState('')
-  const [error, setError] = useState('')
-  const [evidence, setEvidence] = useState({})
-  const [accepted, setAccepted] = useState(false)
-  const [confirmed, setConfirmed] = useState(false)
-  const [revision, setRevision] = useState(0)
-  const [expired, setExpired] = useState(false)
-  const controller = useRef(null)
-  const { proof } = images
-  const row = proof.rows[10]
-  const shop = draft.shop.id
-  const status = useCatalogRead(path(shop))
-  const ready = result?.ticket && result.publicVerified && result.confirmation === statement && !expired
-  const complete = requirements.every(([key]) => evidence[key]?.trim().length >= 8)
-  const locked = !!busy || images.working || description.busy
-  useEffect(() => () => controller.current?.abort(), [])
+  const jobs = read.data?.jobs ?? []
   useEffect(() => {
-    if (!result?.ticket) return
-    const timeout = window.setTimeout(() => setExpired(true), Math.max(0, Date.parse(result.expiresAt) - Date.now()))
-    return () => window.clearTimeout(timeout)
-  }, [result])
-
-  async function run(action) {
-    if (controller.current || locked) return
-    const request = new AbortController()
-    controller.current = request
-    setBusy(action)
-    setError('')
-    const body = { perfumeId: draft.perfume.id, volume: draft.volumeMl, description: draft.description || '',
-      stagingJobId: row?.gallery ? proof.staging?.jobId : undefined }
-    if (action !== 'preflight') Object.assign(body, { checksum: result.checksum, galleryChecksum: result.galleryChecksum })
-    if (action === 'prepare') Object.assign(body, { evidence, complianceConfirmed: accepted })
-    if (action === 'submit') Object.assign(body, { ticket: result.ticket, confirmation: statement })
-    setConfirmed(false)
-    setExpired(false)
-    setResult(null)
-    try {
-      const response = await erpApi.request(path(shop) + '/' + action, {
-        method: 'POST', signal: request.signal, timeoutMs: 540000, body,
-      })
-      if (request.signal.aborted) return
-      if (action !== 'submit') {
-        setResult(response)
-        if (response.stagingStatus) images.update(response.stagingStatus)
-      }
-    } catch (failure) {
-      if (!request.signal.aborted) setError(action === 'submit'
-        ? 'Check the existing job before taking any further action. Do not resubmit. ' + failure.message : failure.message)
-    } finally {
-      if (!request.signal.aborted) {
-        controller.current = null
-        setBusy('')
-        if (action === 'submit') setRevision(n => n + 1)
-      }
-    }
+    if (read.loading || !jobs.some(job => job.verifying)) return
+    const timer = window.setTimeout(read.retry, 2500)
+    return () => window.clearTimeout(timer)
+  }, [read.data, read.loading])
+  if (!jobs.length) return <ReadState read={read} loading="Checking publication history…" />
+  const groups = new Map()
+  for (const job of jobs) {
+    const name = job.offerId.replace(/\s+\d+\s*ml$/i, '')
+    const key = job.perfumeId ?? name
+    if (!groups.has(key)) groups.set(key, { key, name, jobs: [] })
+    groups.get(key).jobs.push(job)
   }
-
-  return (
-    <section className="shared-description publication-review" aria-label="Publication preflight">
-      <div className="catalog-heading">
-        <h3>Ozon publication · Single product</h3>
-        <button className="primary" onClick={() => run('preflight')} disabled={locked}>{busy === 'preflight' ? 'Checking Ozon…' : 'Run preflight'}</button>
-      </div>
-      <Fields entries={{ 'Product title': draft.title, 'Offer ID': draft.offerId, Price: draft.price + ' RUB', VAT: 'Not subject · “0”' }} />
-      <div className="proof-grid">{row?.gallery?.map((key, index) =>
-        <div key={key}><img width="66" height="88" src={proof.assets[key].preview} alt="" />
-          <p>{index + 1} · {['Primary', 'Small bottle', 'Men', 'Women'][index]}</p></div>)}</div>
-      {status.data?.reviewedDescription && status.data.reviewedDescription !== description.text &&
-        <button disabled={locked} onClick={() => {
-          if (!description.text || window.confirm('Replace current text with the reviewed Russian description?'))
-            description.edit(status.data.reviewedDescription)
-        }}>Use reviewed pilot description</button>}
-      <PublicationStatus key={revision} shopId={shop} showEmpty />
-      {error && <p className="catalog-error" role="alert">{error}</p>}
-      {result && <div aria-live="polite">
-        <p>{result.publicVerified ? '4 of 4 public images verified' : 'Public verification pending'} · {result.technicalPassed ? 'Payload validated' : 'Review technical checks'}</p>
-        <details><summary>{result.checks.length} preflight checks and settings</summary>
-          {result.checks.map(message => <p key={message}>{message}</p>)}</details>
-        <ul className="draft-issues">{result.blockers.map((message, i) => <li key={i}>{message}</li>)}</ul>
-        {result.payload && <>
-          <details>
-            <summary>Final import JSON · {result.publicVerified ? 'Public images verified' :
-              result.payload.items[0]?.primary_image ? 'Planned URLs only' : 'Incomplete'}</summary>
-            <pre tabIndex={0}>{JSON.stringify(result.payload, null, 2)}</pre>
-          </details>
-          <div className="pilot-hashes"><p>Payload SHA-256 · {result.checksum}</p><p>Gallery SHA-256 · {result.galleryChecksum || 'Unavailable'}</p></div>
-        </>}
-        <h3>Compliance review · 10 ml</h3>
-        <p>API validation checks the submitted data. Record the evidence or decision for each regulatory and marketplace question.</p>
-        <div className="pilot-evidence">{requirements.map(([key, title, value, decision]) =>
-          <label key={key}><strong>{title} · {key === 'marking' ? JSON.stringify(String(draft.marking)) : value}</strong>
-            <span>{key === 'imageRights' ? (result.publicVerified ? 'Images verified' : 'Verification pending') :
-              result.technicalPassed ? 'API format validated' : 'API check incomplete'} · {ready ? 'Owner attested' : 'Review required'}</span>
-            <span>{decision}</span>
-            <input maxLength={500} value={evidence[key] || ''} disabled={locked || !result.canPrepare}
-              placeholder="Decision or evidence reference" onChange={event => {
-                setEvidence({ ...evidence, [key]: event.target.value })
-                setAccepted(false)
-              }} /></label>)}</div>
-        <label className="pilot-choice"><input type="checkbox" checked={accepted} disabled={!complete || !result.canPrepare || locked}
-          onChange={event => setAccepted(event.target.checked)} />I confirm the applicability of these decisions for this product.</label>
-        {!result.ticket && <button disabled={locked || !result.canPrepare || !accepted || !complete}
-          onClick={() => run('prepare')}>Prepare confirmation and stage images</button>}
-        {ready && <p>Review expires at {new Date(result.expiresAt).toLocaleTimeString('en-GB')}. Ozon may generate a missing barcode after import.</p>}
-        {expired && <p role="alert">Review expired. Run preflight again.</p>}
-      </div>}
-      <div className="pilot-final">
-        <h3>Final owner confirmation</h3>
-        <label className="pilot-choice"><input type="checkbox" disabled={!ready || locked} checked={confirmed}
-          onChange={event => setConfirmed(event.target.checked)} />{statement}</label>
-        <button className="primary" disabled={!ready || !confirmed || locked}
-          onClick={() => run('submit')}>{busy === 'submit' ? 'Checking submission…' : 'Publish to Ozon'}</button>
-        {busy === 'prepare' && <p role="status">Preparing and verifying four public images…</p>}
-      </div>
-    </section>
-  )
+  const fragrances = Array.from(groups.values(), group => {
+    group.jobs.sort((a, b) => a.volume - b.volume)
+    const pending = group.jobs.filter(missingGtin).map(j => j.volume)
+    const verified = group.jobs.filter(j => j.state === 'completed').length
+    return { ...group, pending, verified, count: group.jobs.filter(created).length, complete: verified === group.jobs.length }
+  }).sort((a, b) => Number(a.complete) - Number(b.complete) || a.name.localeCompare(b.name, 'en'))
+  const active = jobs.filter(job => job.state !== 'completed').length
+  const term = query.trim().toLowerCase()
+  const matches = fragrances.filter(g => g.name.toLowerCase().includes(term) &&
+    (filter === 'All' || (filter === 'Active' && !g.complete) || (filter === 'Completed' && g.complete) ||
+      (filter === 'GTIN pending' && g.pending.length)))
+  const pages = Math.ceil(matches.length / pageSize)
+  const current = Math.min(page, Math.max(0, pages - 1))
+  const start = current * pageSize
+  function row(job) {
+    return <div key={job.jobId} className="manager-row">
+      <details>
+        <summary>
+          <strong>{job.volume} ml</strong>
+          <span className="job-label" data-state={job.rejected ? 'failed' : job.state}>{jobStatus(job)}</span>
+        </summary>
+        <Job job={job} />
+      </details>
+      {job.canResume && !['completed', 'failed', 'preflight_failed'].includes(job.state) &&
+        <button disabled={resuming.includes(job.jobId)} aria-label={'Resume existing job · ' + job.offerId} onClick={() => recover(job)}>Resume</button>}
+    </div>
+  }
+  return <details className="publication-manager">
+    <summary>Publication manager <span>{groups.size} fragrances · {active} active · {jobs.length - active} completed</span></summary>
+    <div className="manager-tools">
+      <input type="search" placeholder="Find fragrance" aria-label="Find fragrance" value={query}
+        onChange={event => { setQuery(event.target.value); setPage(0) }} />
+      <select aria-label="Filter fragrances" value={filter} onChange={event => { setFilter(event.target.value); setPage(0) }}>
+        {['All', 'Active', 'GTIN pending', 'Completed'].map(label => <option key={label}>{label}</option>)}
+      </select>
+      <button disabled={read.loading} onClick={read.retry}>Refresh status</button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {matches.slice(start, start + pageSize).map(group => <details className="fragrance-jobs" key={group.key}>
+      <summary>
+        <span className="manager-name">{group.name}</span>
+        <span className="manager-count">{group.count}/7 created <span>·</span> <em>{group.verified} verified</em></span>
+        <span className="manager-volumes">{volumes.map(volume =>
+          <VolumeIndicator key={volume} volume={volume} job={group.jobs.find(j => j.volume === volume)} />)}</span>
+        {!!group.pending.length && <span className="manager-warning" title={gtinPendingMessage}>GTIN pending · {group.pending.join(', ')} ml</span>}
+      </summary>
+      {group.jobs.map(row)}
+    </details>)}
+    {!matches.length && <p>No matching fragrances.</p>}
+    {pages > 1 && <div className="manager-pages">
+      <span>{start + 1}–{Math.min(start + pageSize, matches.length)} of {matches.length}</span>
+      <button disabled={!current} onClick={() => setPage(current - 1)}>Previous</button>
+      <button disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>Next</button>
+    </div>}
+  </details>
 }
 
-export default function ProductPublication({ drafts, images, description }) {
-  const [draft] = drafts
-  if (draft.shop.code !== 'motive' || draft.perfume.id !== '27' || drafts.length !== 1 || draft.volumeMl !== 10)
-    return <p>Publication preflight is limited to Motive · Fruits of the Musk · Select only 10 ml.</p>
-  const job = images.proof.staging
-  return <Review key={JSON.stringify([draft.shop.id, draft.description, job?.jobId, images.working, images.expired])}
-    draft={draft} images={images} description={description} />
+export default function ProductPublication({ back, drafts, images, description, registry, locked, setLocked, onChange }) {
+  const base = path(drafts[0].shop.id)
+  const [plans, setPlans] = useState(null)
+  const [progress, setProgress] = useState({})
+  const [started, setStarted] = useState(false)
+  const [canRecheck, setCanRecheck] = useState(false)
+  const checking = Object.values(progress).some(job => job?.verifying)
+  useEffect(() => {
+    if (!checking) return
+    const controller = new AbortController()
+    let timer
+    async function check() {
+      try {
+        const { jobs } = await erpApi.request(base, { signal: controller.signal })
+        if (controller.signal.aborted) return
+        setProgress(current => {
+          const next = { ...current }
+          for (const job of jobs) {
+            if (current[job.volume]?.jobId === job.jobId) next[job.volume] = job
+          }
+          return next
+        })
+      } catch { /* The journal remains accessible from publication history. */ }
+      if (!controller.signal.aborted) timer = window.setTimeout(check, 2500)
+    }
+    timer = window.setTimeout(check, 1500)
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  }, [base, checking])
+  const [attempt, setAttempt] = useState(0)
+  // A single immutable snapshot for this review. Each authorized payload checksum
+  // then pins the same grouping through staging and submission.
+  const first = drafts[0]
+  const batch = JSON.stringify([first?.perfume.id, first?.categoryId, first?.typeId,
+    first?.attributes.find(a => a.id === 85)?.dictionaryId, first?.grouping])
+  const request = JSON.stringify(drafts.map(d => ({
+    perfumeId: d.perfume.id, volume: d.volumeMl, offerId: d.offerId, description: d.description,
+    stagingJobId: images.proof.rows[d.volumeMl]?.staging?.jobId,
+  })))
+  const ready = description.validation?.valid && !description.busy && registry.approved &&
+    drafts.every(d => d.description && images.proof.rows[d.volumeMl]?.staging?.jobId)
+  useEffect(() => {
+    if (!ready || started) return
+    setPlans(null)
+    const controller = new AbortController()
+    const { signal } = controller
+    const timer = window.setTimeout(async () => {
+      const rows = []
+      for (const body of JSON.parse(request)) {
+        if (signal.aborted) return
+        try {
+          const plan = await erpApi.request(base + '/preflight', { method: 'POST', body, signal, timeoutMs: 180000 })
+          const item = plan.payload?.items[0]
+          const selected = registry.entries[body.volume]
+          const draft = drafts.find(d => d.volumeMl === body.volume)
+          const values = id => item?.attributes?.filter(a => a.id === id).flatMap(a => a.values) ?? []
+          const brands = values(85)
+          const groups = values(9048)
+          if (plan.technicalPassed !== false && (groups.length !== 1 || brands.length !== 1 ||
+              draft.grouping !== first.grouping || JSON.stringify([body.perfumeId, item.description_category_id,
+                item.type_id, brands[0].dictionary_value_id, groups[0].value]) !== batch)) {
+            plan.technicalPassed = false
+            plan.canPrepare = false
+            plan.blockers.push('Grouping changed. Prepare the selected volumes together again.')
+          }
+          if (plan.technicalPassed !== false && (plan.identity?.variantId !== selected.variantId || plan.identity?.gtin !== selected.gtin ||
+              plan.identity?.markingExempt !== selected.markingExempt || plan.identity?.gtinPending !== selected.gtinPending ||
+              item?.offer_id !== body.offerId || item?.price !== String(draft.price) ||
+              plan.identity?.certificateId !== registry.certificateId)) {
+            plan.technicalPassed = false
+            plan.canPrepare = false
+            plan.blockers.push('Product or registry verification incomplete.')
+          }
+          rows.push({ body, plan })
+        } catch (error) {
+          rows.push({ body, plan: { blockers: [error.message] } })
+        }
+        if (!signal.aborted) setPlans({ request, batch, rows: [...rows] })
+      }
+    }, 400)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [base, ready, request, batch, started, registry, attempt])
+  const rows = plans?.request === request && plans.batch === batch ? plans.rows : []
+  const allowed = ready && rows.length === drafts.length && rows.every(r => r.plan.canPrepare)
+  async function publish() {
+    if (!allowed || started || locked) return
+    const summary = rows.map(({ body, plan }) => body.offerId + ' · ' + plan.identity.price + ' RUB · ' + markingEvidence(plan.identity))
+    if (!window.confirm(['Publish these products to Motive Parfuma?', ...summary,
+      'I confirm VAT 0, shelf life 1800 days, customs 3303001000, applicable GTINs and sample exemptions, declaration coverage, disclosures, image rights and accurate product depiction.',
+      registry.registration, 'Pending checks continue independently. Failed or uncertain submissions stop the queue.'].join('\n'))) return
+    setLocked(true)
+    setStarted(true)
+    const update = (v, value) => setProgress(p => ({ ...p, [v]: value }))
+    try {
+      for (const { body, plan } of rows) {
+        const { volume } = body
+        let submitting = false
+        try {
+          const reviewed = { ...body, checksum: plan.checksum, galleryChecksum: plan.galleryChecksum }
+          update(volume, 'Staging and verifying images…')
+          const staged = await post(base + '/prepare', { ...reviewed, complianceConfirmed: true, evidence: {
+            vat: 'Owner confirmed VAT 0', shelfLife: 'Owner confirmed 1800 days', customs: 'Owner confirmed 3303001000',
+            marking: markingEvidence(plan.identity), disclosures: registry.registration + ' · scope and disclosures confirmed',
+            imageRights: 'Owner confirmed depiction accuracy and rights for ' + plan.galleryChecksum,
+          } })
+          submitting = true
+          update(volume, 'Submitting and matching SKU…')
+          const { job } = await post(base + '/submit', { ...reviewed, ticket: staged.ticket, confirmation: staged.confirmation })
+          update(volume, job)
+          if (!job.taskId || job.rejected || ['failed', 'preflight_failed', 'submission_uncertain'].includes(job.state)) break
+        } catch (error) {
+          update(volume, submitting ? error.message + ' Check publication history before continuing.'
+            : 'No import sent for this volume. ' + error.message)
+          if (!submitting && body === rows[0].body) setCanRecheck(true)
+          break
+        }
+      }
+    } finally { setLocked(false); onChange() }
+  }
+  const status = locked ? 'Publishing…' : started ? checking ? 'Verifying products' : 'Review results'
+    : !registry.approved ? 'Declaration unverified' : !ready ? 'Preparing cards' : allowed ? 'Ready to publish'
+      : rows.length < drafts.length ? 'Checking ' + (rows.length + 1) + ' of ' + drafts.length : 'Review checks'
+  return <>
+    <section className="product-summary">
+      <div className="catalog-heading">
+        <h3>Product summary</h3>
+        <button disabled={description.busy || locked} onClick={back}>Change volumes</button>
+      </div>
+      <table>
+        <thead><tr><th>Volume</th><th>Price</th><th>GTIN</th><th>Status</th></tr></thead>
+        <tbody>
+          {drafts.map(({ volumeMl: v, price }) => {
+            const plan = rows.find(row => row.body.volume === v)?.plan
+            const result = progress[v]
+            const image = images.proof.rows[v]
+            const entry = registry.entries[v]
+            const label = typeof result === 'object' ? jobStatus(result) : result ||
+              (started ? locked ? 'Queued' : 'Not submitted' : image?.error ? 'Image failed' :
+                image?.gallery && !image.staging ? 'Staging unavailable' : !ready ? 'Preparing' :
+                  !plan ? 'Checking…' : plan.canPrepare ? entry.gtinPending ? 'Can publish' : 'Ready' : plan.technicalPassed ? 'Locked' : 'Blocked')
+            return <tr key={v}>
+              <th>{v} ml</th><td>{price.toLocaleString('en')} ₽</td>
+              <td>{entry.gtin || (entry.markingExempt ? 'Optional' : gtinPendingMessage)}</td>
+              <td><span className="job-label" data-state={label === 'Ready' ? 'completed' : result?.state}>{label}</span></td>
+            </tr>
+          })}
+        </tbody>
+      </table>
+      {!!rows.length && <details>
+        <summary>Publication checks and details</summary>
+        {rows.map(({ body, plan }) => <section key={body.volume}>
+          <strong>{body.offerId}</strong>
+          {plan.blockers.map(message => <p key={message}>{message}</p>)}
+          {plan.documentation && <p>Raspiv declaration · {plan.documentation.sourceAssociation}</p>}
+          {plan.checksum && <p>Payload · {plan.checksum}</p>}
+          {plan.galleryChecksum && <p>Gallery · {plan.galleryChecksum}</p>}
+          {progress[body.volume]?.jobId && <Job job={progress[body.volume]} />}
+        </section>)}
+      </details>}
+    {ready && (canRecheck || (!started && rows.length === drafts.length && !allowed)) &&
+      <button onClick={() => {
+        setPlans(null)
+        setProgress({})
+        setStarted(false)
+        setCanRecheck(false)
+        setAttempt(n => n + 1)
+      }}>Recheck availability</button>}
+    </section>
+    <footer className="publish-bar">
+      <div role="status"><strong>{drafts.length} {drafts.length === 1 ? 'product' : 'products'} selected</strong>
+        <span>{status}</span></div>
+      <button className="primary" disabled={!allowed || locked || started} onClick={publish}>Publish to Ozon</button>
+    </footer>
+  </>
 }

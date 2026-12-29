@@ -16,7 +16,7 @@ export function useInfographics(drafts) {
 
   const path = '/erp/marketplaces/shops/' + shop.id + '/infographics'
   const jobs = path + '/' + perfume.id + '/jobs/'
-  const cacheKey = jobs + drafts.map(d => d.volumeMl).join('-')
+  const cacheKey = "split-" + jobs + drafts.map(d => d.volumeMl).join('-')
   const [saved, setSaved] = useState(() => {
     try { return window.sessionStorage.getItem(cacheKey) } catch { return null }
   })
@@ -92,7 +92,7 @@ export function useInfographics(drafts) {
       const data = restore
         ? await erpApi.request(jobs + saved + '/preview', { signal: controller.signal, timeoutMs: 60000 })
         : await erpApi.request(path, {
-          method: 'POST', body: { perfumeId: perfume.id, volumes, previousJobId: job?.jobId },
+          method: 'POST', body: { perfumeId: perfume.id, volumes, separateVolumes: true },
           signal: controller.signal, timeoutMs: 360000,
         })
       if (controller.signal.aborted) return
@@ -181,17 +181,10 @@ export default function ProductInfographics({ drafts, source, state }) {
   return (
     <section className="shared-description proofs" aria-label="Product infographics">
       <div className="catalog-heading">
-        <h3>Product infographics</h3>
-        <button className="primary" disabled={!!pending || working} onClick={() => generate(volumes)}>
+        <h3>Gallery · {ready}/{volumes.length}</h3>
+        <button disabled={!!pending || working} onClick={() => generate(volumes)}>
           {pending ? 'Generating…' : ready ? 'Regenerate all' : 'Generate infographics'}
         </button>
-      </div>
-      <div className="proof-source">
-        {master && <img src={master} alt="Source master" />}
-        <div>Motive v{proof.templateVersion ?? 1} · {master ? 'Source master' : 'Master image missing'}
-          <p role="status">{ready} of {volumes.length} ready · {pending ? 'Generating ' + pending + '…' : 'Temporary previews only'}</p>
-          {!!pending && <progress aria-label="Generating infographics" />}
-        </div>
       </div>
       <div className="proof-grid">
         {volumes.map(v => {
@@ -201,14 +194,30 @@ export default function ProductInfographics({ drafts, source, state }) {
               <img src={proof.assets[row.gallery[0]].preview} alt={v + ' ml infographic'} />
             </button>}
             <strong>{v} ml</strong>
-            <span>{status(row)}</span>
-            <button disabled={!!pending || working} onClick={() => generate([v])}>{row?.error ? 'Retry' : row?.gallery ? 'Regenerate' : 'Generate'}</button>
+            {!row?.gallery && <span>{status(row)}</span>}
           </div>
         })}
       </div>
+      <details>
+        <summary>Image settings and sources</summary>
+      <div className="proof-source">
+        {master && <img src={master} alt="Source master" />}
+        <div>Motive v{proof.templateVersion ?? 1} · {master ? 'Source master' : 'Master image missing'}
+          <p role="status">{ready} of {volumes.length} ready · {pending ? 'Generating ' + pending + '…' : 'Temporary previews only'}</p>
+          {!!pending && <progress aria-label="Generating infographics" />}
+        </div>
+      </div>
+        {volumes.map(v => {
+          const row = proof.rows[v]
+          return <div key={v} className="catalog-heading">
+            <span>{v} ml · {status(row)}</span>
+            <button disabled={!!pending || working} onClick={() => generate([v])}>{row?.error ? 'Retry' : row?.gallery ? 'Regenerate' : 'Generate'}</button>
+          </div>
+        })}
+      </details>
       {errors.map(error => <p role="alert" key={error}>{error}</p>)}
       {saved && !job && !pending && <button onClick={() => generate(volumes, true, source)}>Restore temporary previews</button>}
-      {job && !pending && <div className="proof-staging">
+      {job && !pending && <details><summary>Image staging</summary><div className="proof-staging">
         <div className="catalog-heading">
           <strong role="status">{working ? 'Staging images…' : expired ? 'Expired · Regenerate images'
             : verified ? 'Public URLs verified' : job.status === 'failed' ? 'Staging failed' : 'Local previews available'}</strong>
@@ -223,9 +232,9 @@ export default function ProductInfographics({ drafts, source, state }) {
         {!working && job.error && <p role="alert">{job.error}</p>}
         {ready === volumes.length && job.volumes.length !== volumes.length && <p>Regenerate all volumes to stage a complete gallery.</p>}
         {!verified && !expired && !working && <p>Staging makes images accessible to anyone with the link.</p>}
-      </div>}
+      </div></details>}
       {notice && <p role="alert">{notice}</p>}
-      <p>{!verified && 'Public S3 image URL required · '}Marketplace image review required</p>
+
       {proof.warnings?.length > 0 && <details>
         <summary>Review warnings ({proof.warnings.length})</summary>
         {proof.warnings.map(w => <p key={w}>{w}</p>)}

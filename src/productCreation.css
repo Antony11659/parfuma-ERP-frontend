@@ -1,0 +1,110 @@
+.card-workspace,.publication-manager { container-type:inline-size; overflow-wrap:anywhere; font-size:14px; min-width:0 }
+.card-workspace { scroll-margin-top:12px; margin-top:12px }
+.card-workspace h3,.publication-manager h3 { margin:0; font-size:16px }
+.card-workspace button:not(.primary),.publication-manager button { font-size:13px; padding:6px 11px; min-height:34px }
+.card-workspace .catalog-heading { margin:0 0 12px; gap:6px }
+.card-identity,.publish-bar,.manager-row { display:flex; align-items:center; justify-content:space-between; gap:10px }
+.card-identity { flex-wrap:wrap; margin-bottom:16px }
+.card-identity button { margin-right:12px; color:var(--violet) }
+.card-identity span,.card-declaration p { color:var(--muted); font-size:13px }
+.card-identity h2 { margin-top:8px; font-size:clamp(22px,3cqw,30px); letter-spacing:-.03em }
+.card-declaration { border-left:2px solid var(--violet); padding-left:12px }
+.card-declaration strong { color:var(--violet) }
+.card-editors { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px }
+.card-editors .shared-description,.product-summary,.volume-choice,.publication-manager,.publish-bar {
+  margin:0; border:1px solid var(--line); background:var(--panel); border-radius:14px; padding:16px; min-width:0
+}
+.card-editors textarea { font-size:14px; min-height:143px }
+.card-workspace summary,.publication-manager summary { cursor:pointer; padding:9px 0; color:var(--muted); font-size:13px }
+.card-workspace summary:hover,.publication-manager summary:hover { color:var(--violet) }
+.card-workspace > details { margin:3px 0 }
+.card-workspace .proof-grid { display:flex; gap:10px; margin:0 0 7px; overflow-x:auto; padding:3px }
+.card-workspace .proof-grid > div { flex:0 0 clamp(80px,10cqw,117px); text-align:center; border:none; background:none; padding:0; font-size:13px }
+.card-workspace .proof-grid .proof-thumb { padding:0; margin:0; aspect-ratio:3/4 }
+.product-summary { padding-bottom:6px }
+.product-summary table { border-collapse:collapse; width:100%; text-align:left; font-variant-numeric:tabular-nums }
+.product-summary th,.product-summary td { padding:8px; border-bottom:1px solid var(--line) }
+.product-summary tr > :nth-child(-n+2) { white-space:nowrap; width:1% }
+.product-summary tr > :last-child { width:42%; overflow-wrap:break-word }
+.product-summary .job-label { max-width:100%; overflow-wrap:anywhere; word-break:normal }
+.product-summary thead { color:var(--muted); font-size:12px }
+.product-summary details section { padding:8px }
+.job-label { color:#e4d4ff; background:#302343; border-radius:6px; padding:4px 8px; display:inline-block; font-size:13px; font-weight:550 }
+.job-label[data-state="completed"] { background:#17322d; color:#88ebc5 }
+.job-label:is([data-state="failed"],[data-state="preflight_failed"],[data-state="submission_uncertain"]) { background:#411f31; color:#ffb5ca }
+.publish-bar { position:sticky; bottom:0; z-index:3; margin-top:12px; border-color:#614580; background:#21182f; padding:12px 16px calc(12px + env(safe-area-inset-bottom)); box-shadow:0 -6px 22px #09070e66 }
+.publish-bar span { color:var(--violet); margin-left:14px }
+.card-workspace .volume-choice { padding:0 }
+.volume-choice > summary { display:flex; align-items:center; gap:10px; padding:14px; color:inherit; font-weight:600; list-style:none }
+.volume-choice > summary::-webkit-details-marker { display:none }
+.volume-choice > summary::before { content:""; width:6px; height:6px; border:solid var(--violet); border-width:0 2px 2px 0; transform:rotate(-45deg) }
+.volume-choice[open] > summary::before { transform:rotate(45deg) }
+.volume-choice > summary span { color:var(--violet); font-weight:500 }
+.volume-choice fieldset { margin:0; border:0; border-top:1px solid var(--line); padding:0 14px 10px; min-width:0 }
+.volume-choice label { display:flex; gap:8px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line) }
+.volume-choice input { accent-color:var(--violet); width:18px; height:18px }
+.volume-choice span { margin-left:auto; color:var(--muted); font-size:13px }
+.publication-manager { margin:12px 0; padding:4px 16px; position:relative }
+.publication-manager > summary { color:var(--violet); font-size:16px; font-weight:650; padding:12px 0 }
+.publication-manager > summary span { color:var(--muted); font-size:13px; font-weight:400; margin-left:10px }
+.publication-manager[open] { padding-bottom:14px }
+.manager-tools,.manager-pages { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.manager-tools { margin:0 0 12px }
+.manager-tools :is(input,select) { font:inherit; font-size:13px; color:inherit; border:1px solid var(--line); border-radius:8px; padding:7px 10px; min-height:34px; background:#100e17; min-width:0 }
+.manager-tools input { flex:1; max-width:320px }
+.manager-tools button,.manager-pages button:first-of-type { margin-left:auto }
+.manager-pages { color:var(--muted); font-size:13px; margin-top:10px }
+.fragrance-jobs { background:#100e17; border:1px solid var(--line); border-radius:10px; margin-top:6px; padding:0 12px }
+.fragrance-jobs[open] { border-color:#614787 }
+.fragrance-jobs > summary { display:grid; grid-template-columns:12px minmax(0,1fr) auto auto; align-items:center; gap:4px 16px; list-style:none; color:inherit; padding:12px 0 }
+.fragrance-jobs > summary::-webkit-details-marker { display:none }
+.fragrance-jobs > summary::before { content:""; width:6px; height:6px; border:solid var(--violet); border-width:0 2px 2px 0; transform:rotate(-45deg) }
+.fragrance-jobs[open] > summary::before { transform:rotate(45deg) }
+.manager-name { font-weight:650 }
+.manager-count,.manager-volumes { display:flex; align-items:center; gap:5px; font-size:12px; font-variant-numeric:tabular-nums }
+.manager-count { color:var(--muted) }
+.manager-count em { color:#88ebc5; font-style:normal }
+.manager-warning { grid-column:2/-1; color:#efc17d; font-size:12px }
+.volume-indicator { display:flex; flex:1; gap:4px; justify-content:center; align-items:center; min-width:39px; height:25px; border-radius:6px; background:#24202e; color:#aba2b9; font-weight:600 }
+.volume-indicator[data-state=created] { background:#32234f; color:#d5bbff }
+.volume-indicator[data-state=created] b { font-size:8px }
+.volume-indicator[data-state=processing] { background:#1b2b42; color:#acd5ff }
+.volume-indicator[data-state=verified] { background:#17322d; color:#88ebc5 }
+.volume-indicator[data-state=review] { background:#411f31; color:#ffb5ca }
+.manager-row:last-child { border-bottom:0 }
+@container (max-width:760px) {
+  .fragrance-jobs > summary { grid-template-columns:10px 1fr auto; gap:8px }
+  .manager-volumes,.manager-warning { grid-column:1/-1 }
+  .volume-indicator { min-width:0; gap:2px }
+}
+@container (max-width:440px) {
+  .fragrance-jobs { padding:0 8px }
+  .manager-name { grid-column:2/-1 }
+  .manager-count { grid-column:2/-1 }
+  .manager-volumes { gap:3px; font-size:11px }
+  .manager-tools input { flex-basis:100%; max-width:none }
+}
+.manager-row { border-bottom:1px solid var(--line); align-items:flex-start }
+.manager-row details { flex:1; min-width:0 }
+.manager-row summary { color:inherit; padding:8px 0 }
+.manager-row strong { display:inline-block; min-width:65px }
+.manager-row button { margin:4px 0; color:var(--violet) }
+@container (max-width:760px) {
+  .card-editors { grid-template-columns:minmax(0,1fr); gap:10px }
+  .card-workspace .proof-grid > div { flex-basis:clamp(70px,21cqw,100px) }
+  .publish-bar span,.publication-manager > summary span { display:block; margin:3px 0 0; font-size:12px }
+}
+@container (max-width:500px) {
+  .card-editors .shared-description,.product-summary,.volume-choice,.publish-bar { padding:10px }
+  .card-workspace h3 { font-size:14px }
+  .card-identity span { font-size:12px }
+  .product-summary table,.product-summary thead,.product-summary .job-label { font-size:12px }
+  .product-summary th,.product-summary td { padding:9px 2px }
+  .product-summary td:nth-child(3) { font-size:11px }
+  .product-summary .job-label { padding:3px }
+  .publish-bar { font-size:13px; flex-wrap:wrap }
+  .publish-bar .primary { padding:8px; font-size:13px }
+  .manager-row strong { min-width:42px }
+  .manager-row .job-label { font-size:12px; padding:4px }
+  .volume-choice span { max-width:65% }
+}

@@ -1,4 +1,5 @@
-import ProductPublication, { PublicationStatus } from './ProductPublication'
+import './productCreation.css'
+import ProductPublication, { PublicationStatus, gtinPendingMessage } from './ProductPublication'
 import { useEffect, useRef, useState } from 'react'
 import ProductInfographics, { useInfographics } from './ProductInfographics'
 import { withDescription, importPayload } from './productDescription'
@@ -105,16 +106,16 @@ function DescriptionPanel({ state, count }) {
   return (
     <section className="shared-description" aria-labelledby="description-heading">
       <div className="catalog-heading">
-        <h3 id="description-heading">Product description</h3>
-        <button className="primary" disabled={busy} onClick={generate}>
-          {busy ? 'Generating…' : generated ? 'Regenerate description' : 'Generate description with AI'}
+        <h3 id="description-heading">Shared description</h3>
+        <button disabled={busy} onClick={generate}>
+          {busy ? 'Generating…' : generated ? 'Regenerate' : 'Generate with AI'}
         </button>
       </div>
       <textarea lang="ru" aria-label="Russian product description" rows={5} maxLength={4000}
         placeholder="Write in Russian or generate one description for all volumes." value={text} onChange={e => edit(e.target.value)} />
       <div className="description-status">
         <span role="status">{busy ? 'Generating description…' : status}
-          {applied && ` · Automatically applied to ${count} ${count === 1 ? 'draft' : 'drafts'}`}</span>
+          {applied && ` · Applied to ${count} ${count === 1 ? 'draft' : 'drafts'}`}</span>
         <span>{text.length} / 4,000</span>
       </div>
       {failure && <p role="alert">{failure}</p>}
@@ -127,19 +128,27 @@ function DescriptionPanel({ state, count }) {
               [...new Set(source.origins.map(o => o.shop))].join(' / ') + ' · style only'}
               {generated.usedSourceIds.includes(source.id) ? ' · Used' : ' · Available'}</p>
           ))}
+          {[...generated.warnings, ...generated.missingInformation].map((message, i) => <p key={i}>{message}</p>)}
           <p>Prompt v{generated.promptVersion} · {new Date(generated.generatedAt).toLocaleString('en-GB')}
             {generated.usage && ` · ${generated.usage.totalTokens} tokens`}</p>
         </details>
       )}
-      {generated && [...generated.warnings, ...generated.missingInformation].map((message, i) => <p key={i}>{message}</p>)}
+
     </section>
   )
 }
 
-function DraftPreview({ source, result, description, back, close }) {
+function DraftPreview({ source, result, description, back, registry, locked, setLocked, onChange }) {
   const [index, setIndex] = useState(0)
   const [copyStatus, setCopyStatus] = useState('')
   const images = useInfographics(result.drafts)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (!description.text.trim()) description.generate()
+      images.generate(result.drafts.map(draft => draft.volumeMl))
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [result])
   const drafts = withDescription(result.drafts, description.text, description.validation?.valid).map(images.attach)
   const draft = drafts[index]
   const preview = result.importPreview
@@ -158,14 +167,12 @@ function DraftPreview({ source, result, description, back, close }) {
   }
   return (
     <>
-      <div className="catalog-heading">
-        <p>{result.drafts.length} {result.drafts.length === 1 ? 'draft' : 'drafts'} · {draft.shop.name} template v{draft.templateVersion}</p>
-        <button disabled={description.busy} onClick={back}>Change volumes</button>
-      </div>
-      <Issues issues={result.issues} />
+      <div className="card-editors" inert={locked}>
       <DescriptionPanel state={description} count={drafts.length} />
       <ProductInfographics drafts={drafts} state={images} source={source} />
-      <ProductPublication drafts={drafts} images={images} description={description} />
+      </div>
+      <details><summary>Draft checks and JSON</summary>
+      <Issues issues={result.issues} />
       <h3>Initial draft checks · Before image staging</h3>
       {payload ? (
         <>
@@ -204,17 +211,29 @@ function DraftPreview({ source, result, description, back, close }) {
           <pre tabIndex={0}>{json}</pre>
         </details>
       )}
-      <div className="catalog-heading">
-        <button onClick={close}>Close</button>
-      </div>
+      </details>
+      <ProductPublication back={back} drafts={drafts} images={images} description={description} registry={registry}
+        locked={locked} setLocked={setLocked} onChange={onChange} />
     </>
   )
 }
 
-function Preparation({ item, shop, targets, canPrepare, close }) {
+function Preparation({ item, shop, targets, canPrepare, close, onChange }) {
   const description = useDescription(shop.id, item.perfumeId)
   const panel = useRef(null)
-  const [selected, setSelected] = useState(item.eligible)
+  const registry = useCatalogRead(canPrepare ? '/erp/marketplaces/shops/' + shop.id + '/publication/registry/' + item.perfumeId : null)
+  const eligible = item.eligible.filter(v => {
+    const entry = registry.data?.entries[v]
+    return entry?.variantId && !entry.error && (entry.gtin || entry.gtinPending === true ||
+      (v === 1 && entry.markingExempt === true))
+  })
+  const [choice, setSelected] = useState(null)
+  const selected = choice?.filter(v => eligible.includes(v)) ?? eligible
+  const [locked, setLocked] = useState(false)
+  function finish() {
+    if (locked) return
+    close()
+  }
   const [result, setResult] = useState(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -229,64 +248,83 @@ function Preparation({ item, shop, targets, canPrepare, close }) {
         method: 'POST', body: { perfumeId: item.perfumeId, volumes: targets.filter(v => selected.includes(v)) },
         signal: request.current.signal, timeoutMs: 60000,
       })
+      if (data.drafts.length !== selected.length) {
+        setError(data.issues.map(i => i.message).join(' ') || 'Selection changed. Refresh coverage.')
+        return
+      }
       setResult(data)
-      if (panel.current) panel.current.scrollTop = 0
+      panel.current?.scrollIntoView({ block: 'start' })
     } catch (failure) {
       setError(failure.message)
     } finally {
       setPending(false)
     }
   }
-  const allSelected = selected.length > 0 && selected.length === item.eligible.length
+  const allSelected = selected.length > 0 && selected.length === eligible.length
   useEffect(() => {
-    const dialog = panel.current
-    dialog.showModal()
-    return () => { request.current?.abort(); dialog.close() }
+    panel.current.scrollIntoView({ block: 'start' })
+    return () => request.current?.abort()
   }, [])
   return (
-    <dialog className={result?.drafts.length ? 'preparation draft-panel' : 'preparation'} ref={panel} aria-labelledby="prepare-title" onCancel={close}>
-      <p>{shop.name} · {item.brandName}</p>
-      <h2 id="prepare-title">{item.name}</h2>
+    <section className="card-workspace draft-panel" ref={panel} aria-labelledby="prepare-title">
+      <header className="card-identity">
+        <div>
+          <button disabled={locked} onClick={finish}>← Fragrances</button>
+          <span>{shop.name} · {item.brandName}</span>
+          <h2 id="prepare-title">{item.name}</h2>
+        </div>
+        {registry.data && <div className="card-declaration">
+          <strong>Declaration {registry.data.certificateId} · {registry.data.approved ? 'Approved' : 'Unverified'}</strong>
+          <p>{registry.data.registration} · Exp. 29 Oct 2031</p>
+        </div>}
+      </header>
       {result?.drafts.length > 0 ? (
-        <DraftPreview source={item.imageUrl} result={result} description={description} back={() => setResult(null)} close={close} />
+        <DraftPreview source={item.imageUrl} result={result} description={description} back={() => setResult(null)} registry={registry.data}
+          locked={locked} setLocked={setLocked} onChange={onChange} />
       ) : <>
-        <p>Select missing volumes for preparation only.</p>
-        <fieldset disabled={pending} onChange={() => { setResult(null); setError('') }}>
-          <legend>Master variants</legend>
-          <label>
-            <input type="checkbox" checked={allSelected} disabled={!item.eligible.length}
-              ref={input => { if (input) input.indeterminate = selected.length > 0 && !allSelected }}
-              onChange={event => setSelected(event.target.checked ? item.eligible : [])} />
-            Select all
-          </label>
-          {targets.map(v => (
-            <label key={v}>
-              <input type="checkbox" disabled={!item.eligible.includes(v)} checked={selected.includes(v)}
-                onChange={event => setSelected(event.target.checked ? [...selected, v] : selected.filter(n => n !== v))} />
-              {v} ml <span>{volumeLabel(item, v)}</span>
+        <ReadState read={registry} loading="Checking GTINs and declaration…" />
+
+        {registry.data && !registry.data.approved && <button onClick={registry.retry}>Recheck declaration</button>}
+        <details className="volume-choice">
+          <summary>Master variants <span>{selected.length} selected</span></summary>
+          <fieldset aria-label="Master variants" disabled={pending} onChange={() => { setResult(null); setError('') }}>
+            <label>
+              <input type="checkbox" checked={allSelected} disabled={!eligible.length}
+                ref={input => { if (input) input.indeterminate = selected.length > 0 && !allSelected }}
+                onChange={event => setSelected(event.target.checked ? eligible : [])} />
+              Select all
             </label>
-          ))}
-        </fieldset>
+            {targets.map(v => (
+              <label key={v}>
+                <input type="checkbox" disabled={!eligible.includes(v)} checked={selected.includes(v)}
+                  onChange={event => setSelected(event.target.checked ? [...selected, v] : selected.filter(n => n !== v))} />
+                {v} ml <span>{item.eligible.includes(v) && registry.data
+                    ? registry.data.entries[v]?.gtinPending ? gtinPendingMessage
+                      : registry.data.entries[v]?.markingExempt && !registry.data.entries[v]?.gtin ? 'Missing · GTIN optional'
+                      : registry.data.entries[v]?.gtin ? 'Missing · GTIN ' + registry.data.entries[v].gtin : registry.data.entries[v]?.error
+                    : volumeLabel(item, v)}</span>
+              </label>
+            ))}
+          </fieldset>
+        </details>
         {error && <p role="alert">{error}</p>}
         {result && <Issues issues={result.issues} />}
+        <footer className="publish-bar"><strong>{selected.length} selected</strong>
         {canPrepare ? (
           <button className="primary" disabled={pending || !selected.length} onClick={prepare}>
             {pending ? 'Checking listings…' : 'Prepare product cards'}
           </button>
         ) : <p>Draft preparation is available for Motive only.</p>}
-        <div className="catalog-heading">
-          <p>{selected.length} selected · Preview only</p>
-          <button onClick={close}>Close</button>
-        </div>
+        </footer>
       </>}
-    </dialog>
+    </section>
   )
 }
 
-function FragranceList({ data, shop, blocked }) {
+function FragranceList({ data, shop, blocked, selected, setSelected, onChange }) {
   const [filter, setFilter] = useState('missing')
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState(null)
+  if (selected && !blocked) return <Preparation onChange={onChange} key={selected.perfumeId} item={selected} shop={shop} targets={data.targetVolumes} canPrepare={data.canPrepare} close={() => setSelected(null)} />
   const search = query.trim().toLowerCase()
   const items = data.items.filter(item => item.status === filter &&
     [item.name, item.brandName].some(value => value?.toLowerCase().includes(search)))
@@ -328,7 +366,6 @@ function FragranceList({ data, shop, blocked }) {
           </li>
         ))}
       </ul>
-      {selected && !blocked && <Preparation key={selected.perfumeId} item={selected} shop={shop} targets={data.targetVolumes} canPrepare={data.canPrepare} close={() => setSelected(null)} />}
     </>
   )
 }
@@ -339,33 +376,44 @@ export default function ProductCreation({ shop, refresh, busy }) {
   const data = ready ? read.data : null
   const coverage = data?.coverage ?? shop.coverage
   const stamp = data?.lastSync ?? shop.lastSync
+  const [selected, setSelected] = useState(null)
+  const [revision, setRevision] = useState(0)
+  const [refreshPending, setRefreshPending] = useState(false)
+  useEffect(() => {
+    if (refreshPending && !selected) {
+      setRefreshPending(false)
+      refresh()
+    }
+  }, [refreshPending, selected, refresh])
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60000)
     return () => window.clearInterval(timer)
   }, [])
   const stale = !Number.isFinite(Date.parse(stamp)) || now - Date.parse(stamp) >= day
+  const editing = selected && coverage?.listed != null && data && !stale && !busy
   const syncing = shop.state === 'syncing'
   const available = ready && coverage?.listed != null
   return (
-    <section>
-      <div className="catalog-heading">
+    <section className="creation-page">
+      {!editing && <div className="catalog-heading">
         <div><h2>{shop.name}</h2>
           <p>Last successful sync · {stamp ? new Date(stamp).toLocaleString('en-GB', { timeZoneName: 'short' }) : '—'}</p>
         </div>
         <button className="primary" disabled={busy || syncing} onClick={refresh}>{syncing ? 'Synchronizing…' : 'Refresh'}</button>
-      </div>
-      <PublicationStatus shopId={shop.id} />
-      <dl className="creation-stats">
+      </div>}
+      <PublicationStatus shopId={shop.id} key={stamp + ":" + revision} refresh={() => setRefreshPending(true)} />
+      {!editing && <dl className="creation-stats">
         {[['Listed', coverage?.listed], ['Confirmed missing', coverage?.missing], ['Unknown', coverage?.unknown],
           ['Potential new cards', data?.potentialCards]].map(([label, count]) => (
           <div key={label}><dt>{label}</dt><dd>{count?.toLocaleString('en') ?? '—'}</dd></div>
         ))}
-      </dl>
+      </dl>}
       {!available && <p role="status">{syncing ? 'Checking Ozon listings…' : (shop.message || 'Coverage unavailable.') + ' Refresh to verify listings.'}</p>}
       {ready && <ReadState read={read} loading="Loading fragrance coverage…" />}
       {available && stale && <p className="catalog-error" role="alert">Sync is over 24 hours old or undated. Refresh before preparing volumes.</p>}
-      {available && data && <FragranceList key={shop.id + stamp} data={data} shop={shop} blocked={stale || busy} />}
+      {available && data && <FragranceList selected={selected} setSelected={setSelected}
+        onChange={() => { setRefreshPending(true); setRevision(value => value + 1) }} key={shop.id + stamp} data={data} shop={shop} blocked={stale || busy} />}
     </section>
   )
 }
